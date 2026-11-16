@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /private-admin.html
+Disallow: /api/admin/
+Disallow: /uploads/private/
+
+Sitemap: https://datascience.pk/sitemap.xml

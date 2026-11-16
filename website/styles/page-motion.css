@@ -11,14 +11,212 @@
 .page-art{position:relative;isolation:isolate;overflow:hidden;min-height:280px;border-radius:24px;background:var(--wash);color:var(--blue)}
 .page-art svg{display:block;width:100%;height:100%;min-height:280px}
 .art-caption{font-size:11px;color:var(--soc-muted);padding:16px 4px 0;display:flex;align-items:center;justify-content:space-between;gap:14px}
-.page-motion-toggle{display:inline-flex;align-items:center;gap:7px;background:transparent;color:var(--soc-muted);font-size:10px;padding:7px 0;min-height:32px;white-space:nowrap}
-.page-motion-toggle:before{content:'';width:7px;height:9px;border-inline:2px solid currentColor}
-.page-motion-toggle[aria-pressed=true]:before{width:0;height:0;border-block:5px solid transparent;border-left:7px solid currentColor;border-right:0}
-.page-motion-toggle:disabled{opacity:.7;cursor:default}
+.page-motion-toggle, .footer-motion-control, [data-page-motion-toggle]{display:none !important;visibility:hidden !important;pointer-events:none !important}
 .art-stroke{fill:none;stroke:currentColor;stroke-width:1.5}.art-faint{opacity:.18}.art-sky{fill:var(--sky)}.art-paper{fill:var(--paper)}.art-blue{fill:var(--blue)}
 .page-art text{font-family:var(--font-body);font-size:12px;letter-spacing:0;fill:currentColor}
 .art-float{animation:art-float 6s ease-in-out infinite}.art-float-delayed{animation:art-float 6s -3s ease-in-out infinite}
 @keyframes art-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
+/* Home: educational student data canvas, learning curve & insight clusters */
+[data-page=index] .home-hero { padding: 55px 0 45px; }
+.home-hero-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 60px; align-items: center; }
+.home-hero-content { display: flex; flex-direction: column; }
+.home-hero-content h1 { font-size: clamp(48px, 5.8vw, 76px); line-height: 1.05; letter-spacing: -0.05em; font-weight: 600; color: var(--soc-ink); margin: 0 0 20px; }
+.home-hero-content p#home-hero-desc { font-size: 16px; line-height: 1.8; color: var(--soc-muted); max-width: 480px; margin: 0 0 28px; }
+.home-hero-content .hero-buttons { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 32px; }
+.hero-highlights { display: flex; align-items: center; gap: 20px; padding-top: 24px; border-top: 1px solid var(--soc-line); }
+.highlight-item { display: flex; flex-direction: column; gap: 3px; }
+.highlight-title { font-size: 13px; font-weight: 600; color: var(--soc-ink); letter-spacing: -0.01em; }
+.highlight-desc { font-size: 11px; color: var(--soc-muted); line-height: 1.4; }
+.highlight-sep { width: 1px; height: 28px; background: var(--soc-line); }
+
+/* Home hero: learning-folio student creative animation */
+.home-hero-art { display: flex; flex-direction: column; align-items: center; }
+.learning-folio {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  height: 310px;
+  perspective: 1200px;
+}
+.learning-folio .folio-card {
+  position: absolute;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.learning-folio .card-code {
+  left: 10px;
+  top: 30px;
+  width: 290px;
+  background: var(--paper);
+  border: 1px solid var(--soc-line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 10px 30px rgba(17, 61, 128, 0.06);
+  transform: rotate(-6deg);
+  animation: folio-back 7s ease-in-out infinite;
+  z-index: 1;
+}
+.learning-folio .card-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--soc-line);
+}
+.learning-folio .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.learning-folio .dot.red { background: #ef4444; opacity: 0.75; }
+.learning-folio .dot.yellow { background: #f59e0b; opacity: 0.75; }
+.learning-folio .dot.green { background: #10b981; opacity: 0.75; }
+.learning-folio .file-name {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--soc-muted);
+  font-family: ui-monospace, monospace;
+}
+.learning-folio .code-lines {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.learning-folio .code-lines p { margin: 0; }
+.learning-folio .c-kw { color: #7c3aed; font-weight: 600; }
+.learning-folio .c-lib { color: var(--blue); font-weight: 600; }
+.learning-folio .c-var { color: var(--soc-ink); }
+.learning-folio .c-fn { color: #0284c7; }
+.learning-folio .c-str { color: #059669; }
+.learning-folio .c-comment { color: var(--soc-muted); font-style: italic; margin-top: 4px; }
+
+.learning-folio .card-main {
+  right: 10px;
+  bottom: 15px;
+  width: 300px;
+  height: 185px;
+  background: var(--blue);
+  color: #ffffff;
+  border-radius: 16px;
+  padding: 22px 22px;
+  box-shadow: 0 16px 36px rgba(22, 93, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transform: rotate(4deg);
+  animation: folio-front 7s ease-in-out infinite;
+  z-index: 2;
+}
+.learning-folio .card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.learning-folio .card-brand-symbol {
+  width: 28px;
+  height: 16px;
+  color: #ffffff;
+  flex-shrink: 0;
+  display: block;
+  overflow: hidden;
+}
+.learning-folio .card-brand-symbol svg {
+  width: 28px !important;
+  height: 16px !important;
+  min-height: 0 !important;
+  max-height: 16px !important;
+  display: block;
+}
+.learning-folio .card-kicker {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 600;
+}
+.learning-folio .card-body strong {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  display: block;
+}
+.learning-folio .card-tags {
+  display: flex;
+  gap: 6px;
+}
+.learning-folio .card-tags span {
+  font-size: 9.5px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.18);
+  padding: 3px 9px;
+  border-radius: 20px;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.learning-folio .folio-badge {
+  position: absolute;
+  right: 25px;
+  top: 15px;
+  z-index: 3;
+  background: var(--paper);
+  border: 1px solid var(--soc-line);
+  border-radius: 100px;
+  padding: 7px 14px 7px 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.05);
+  animation: folio-badge 6s ease-in-out infinite;
+}
+.learning-folio .badge-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sky);
+  color: var(--blue);
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 12px;
+}
+.learning-folio .folio-badge small {
+  font-size: 8.5px;
+  color: var(--soc-muted);
+  display: block;
+  line-height: 1.2;
+}
+.learning-folio .folio-badge strong {
+  font-size: 11.5px;
+  color: var(--soc-ink);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+@keyframes folio-back {
+  0%, 100% { transform: rotate(-6deg) translateY(0); }
+  50% { transform: rotate(-4deg) translateY(-6px); }
+}
+@keyframes folio-front {
+  0%, 100% { transform: rotate(4deg) translateY(0); }
+  50% { transform: rotate(2deg) translateY(5px); }
+}
+@keyframes folio-badge {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@media (max-width: 640px) {
+  .learning-folio { height: 260px; max-width: 320px; }
+  .learning-folio .card-code { width: 230px; padding: 12px 14px; top: 15px; left: 0; }
+  .learning-folio .card-main { width: 240px; height: 160px; padding: 16px 16px; right: 0; bottom: 10px; }
+  .learning-folio .card-body strong { font-size: 17px; }
+  .learning-folio .folio-badge { display: none; }
+}
 /* About: the society mark is drawn into an interlaced ribbon. */
 [data-page=about] .about-intro{text-align:left;padding-block:65px 45px}
 [data-page=about] .about-intro .page-title h1{margin:0;font-size:clamp(52px,5.9vw,82px);max-width:770px}
@@ -141,7 +339,7 @@ body:not(.page-motion-ready) [data-page-art],body:not(.page-motion-ready) [data-
 .animation-disabled [data-page-art] *,.cms-editing .book-stack .book,.page-motion-paused .book-stack .book{animation:none!important}
 @media(hover:none){.book-stack:hover .one{top:40px;transform:rotateY(-22deg) rotateZ(-13deg)}.book-stack:hover .two{top:25px;transform:rotateY(-22deg) rotateZ(3deg)}.book-stack:hover .three{top:47px;transform:rotateY(-22deg) rotateZ(17deg)}.project-card:hover .project-art svg{transform:none}}
 @media(max-width:1100px){.signature-hero{gap:38px;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.role-card{padding:25px}.feature-layout,.norms-layout{gap:45px}.role-card h3{font-size:24px}.society-facts dd{font-size:15px}.about-summary{padding-left:25px}}
-@media(max-width:760px){.signature-hero{grid-template-columns:1fr;gap:30px}.page-eyebrow{font-size:9px;margin-bottom:18px}.page-art{border-radius:17px;min-height:245px;max-width:500px;width:100%;margin:auto}.page-art svg{min-height:245px;height:245px}.art-caption{font-size:10px;padding-top:10px;max-width:500px;margin:auto}.page-motion-toggle{font-size:9px}.about-summary{border-left:0;border-top:1px solid var(--soc-line);padding:22px 0 0;gap:16px}.about-summary>p{max-width:400px;font-size:12px}.about-summary strong{font-size:19px}[data-page=about] .about-intro{padding-block:38px 30px}[data-page=about] .about-intro .page-title h1{font-size:clamp(44px,10.5vw,62px)}.about-blue[data-page-art]{min-height:340px;height:340px}.about-blue .art-caption{margin:0;width:100%}.society-spec{padding-top:0}.society-spec .section-top h2{font-size:27px}.society-facts{grid-template-columns:1fr 1fr}.society-facts>div{padding:22px 18px 22px 0}.society-facts>div+div{padding-left:18px}.society-facts>div:nth-child(3){padding-left:0;border-left:0;border-top:1px solid var(--soc-line)}.society-facts>div:nth-child(4){border-top:1px solid var(--soc-line)}.society-facts dd{font-size:15px}.society-facts dd>span{font-size:10px}.team-directory{gap:35px}.team-group-heading{padding-top:20px;align-items:start}.team-group-heading h3{font-size:20px}.team-group-heading p{font-size:10px;max-width:150px}.soc-team-card .team-copy h4{font-size:19px}.team-category{font-size:8px}.feature-layout,.norms-layout{grid-template-columns:1fr;gap:35px}.feature-layout h2{font-size:34px}.feature-description{font-size:12px}.feature-list li{font-size:12px;padding:20px 0}.feature-list strong{font-size:16px}.role-grid{grid-template-columns:1fr;gap:17px}.role-card{padding:27px}.role-card>svg{margin-bottom:23px}.role-card h3{font-size:28px}.role-card>p{font-size:12px}.role-card ul{padding:20px 0}.norms-intro h2{font-size:34px}.norms-intro>p{font-size:12px;max-width:420px}.norms-grid{gap:25px 22px}.norm-card h3{font-size:20px}.norm-card p{font-size:11px}.build-visual{height:215px;padding:23px}[data-page=research] .research-intro h1{font-size:clamp(44px,10.2vw,61px)}[data-page=events] .events-intro{padding:38px 0 30px}[data-page=events] .events-intro h1{font-size:65px}.event-tickets{min-height:280px}.ticket strong{font-size:16px}.event-tickets .ticket{left:13%;right:13%}[data-page=blog] .journal-intro{padding:38px 0 30px}[data-page=blog] .journal-intro h1{font-size:54px}.journal-sheet{height:205px;top:27px;padding:18px 24px}.journal-sheet strong{font-size:60px;margin:12px 0 15px}[data-page=community] .community-intro h1{font-size:54px}.community-art{order:2}.community-layout .community-copy{order:1}.community-circles{max-width:395px}[data-page=join] .join-intro{padding:38px 0 30px}[data-page=ambassador] .ambassador-intro h1{font-size:clamp(44px,10.2vw,59px)}.programme-intro{padding:25px 0 45px}.programme-grid{grid-template-columns:1fr;gap:26px}.programme-step{padding-top:20px}.programme-step h3{font-size:24px;margin:14px 0}.programme-step p{font-size:12px}.programme-note{align-items:start;flex-direction:column;padding:22px;gap:17px}.programme-note p{font-size:11px}.ambassador-apply-heading h2{font-size:31px}.ambassador-apply-heading p{font-size:12px}.contact-illustration{max-width:330px;margin-top:18px}.contact-illustration .page-art svg{height:165px;min-height:165px}.contact-illustration .page-art{min-height:165px}.contact-illustration .art-caption{padding-top:0}}
+@media(max-width:760px){[data-page=index] .home-hero{padding-block:38px 30px}.home-hero-grid{grid-template-columns:1fr;gap:30px}.home-hero-content h1{font-size:clamp(44px,10vw,60px)}.hero-highlights{flex-wrap:wrap;gap:14px 18px}.highlight-sep{display:none}.signature-hero{grid-template-columns:1fr;gap:30px}.page-eyebrow{font-size:9px;margin-bottom:18px}.page-art{border-radius:17px;min-height:245px;max-width:500px;width:100%;margin:auto}.page-art svg{min-height:245px;height:245px}.art-caption{font-size:10px;padding-top:10px;max-width:500px;margin:auto}.page-motion-toggle{font-size:9px}.about-summary{border-left:0;border-top:1px solid var(--soc-line);padding:22px 0 0;gap:16px}.about-summary>p{max-width:400px;font-size:12px}.about-summary strong{font-size:19px}[data-page=about] .about-intro{padding-block:38px 30px}[data-page=about] .about-intro .page-title h1{font-size:clamp(44px,10.5vw,62px)}.about-blue[data-page-art]{min-height:340px;height:340px}.about-blue .art-caption{margin:0;width:100%}.society-spec{padding-top:0}.society-spec .section-top h2{font-size:27px}.society-facts{grid-template-columns:1fr 1fr}.society-facts>div{padding:22px 18px 22px 0}.society-facts>div+div{padding-left:18px}.society-facts>div:nth-child(3){padding-left:0;border-left:0;border-top:1px solid var(--soc-line)}.society-facts>div:nth-child(4){border-top:1px solid var(--soc-line)}.society-facts dd{font-size:15px}.society-facts dd>span{font-size:10px}.team-directory{gap:35px}.team-group-heading{padding-top:20px;align-items:start}.team-group-heading h3{font-size:20px}.team-group-heading p{font-size:10px;max-width:150px}.soc-team-card .team-copy h4{font-size:19px}.team-category{font-size:8px}.feature-layout,.norms-layout{grid-template-columns:1fr;gap:35px}.feature-layout h2{font-size:34px}.feature-description{font-size:12px}.feature-list li{font-size:12px;padding:20px 0}.feature-list strong{font-size:16px}.role-grid{grid-template-columns:1fr;gap:17px}.role-card{padding:27px}.role-card>svg{margin-bottom:23px}.role-card h3{font-size:28px}.role-card>p{font-size:12px}.role-card ul{padding:20px 0}.norms-intro h2{font-size:34px}.norms-intro>p{font-size:12px;max-width:420px}.norms-grid{gap:25px 22px}.norm-card h3{font-size:20px}.norm-card p{font-size:11px}.build-visual{height:215px;padding:23px}[data-page=research] .research-intro h1{font-size:clamp(44px,10.2vw,61px)}[data-page=events] .events-intro{padding:38px 0 30px}[data-page=events] .events-intro h1{font-size:65px}.event-tickets{min-height:280px}.ticket strong{font-size:16px}.event-tickets .ticket{left:13%;right:13%}[data-page=blog] .journal-intro{padding:38px 0 30px}[data-page=blog] .journal-intro h1{font-size:54px}.journal-sheet{height:205px;top:27px;padding:18px 24px}.journal-sheet strong{font-size:60px;margin:12px 0 15px}[data-page=community] .community-intro h1{font-size:54px}.community-art{order:2}.community-layout .community-copy{order:1}.community-circles{max-width:395px}[data-page=join] .join-intro{padding:38px 0 30px}[data-page=ambassador] .ambassador-intro h1{font-size:clamp(44px,10.2vw,59px)}.programme-intro{padding:25px 0 45px}.programme-grid{grid-template-columns:1fr;gap:26px}.programme-step{padding-top:20px}.programme-step h3{font-size:24px;margin:14px 0}.programme-step p{font-size:12px}.programme-note{align-items:start;flex-direction:column;padding:22px;gap:17px}.programme-note p{font-size:11px}.ambassador-apply-heading h2{font-size:31px}.ambassador-apply-heading p{font-size:12px}.contact-illustration{max-width:330px;margin-top:18px}.contact-illustration .page-art svg{height:165px;min-height:165px}.contact-illustration .page-art{min-height:165px}.contact-illustration .art-caption{padding-top:0}}
 @media(max-width:359px){.norms-grid{grid-template-columns:1fr}.soc-team-card .team-copy h4{font-size:22px}.event-tickets .ticket{left:10%;right:10%;padding:20px}.ticket strong{font-size:15px}[data-page=community] .community-intro h1{font-size:46px}[data-page=blog] .journal-intro h1{font-size:47px}.journal-sheet{width:70%;left:15%}.society-facts dd{font-size:14px}}
 @media(max-width:760px){.opportunity-intro h1{font-size:clamp(44px,10.2vw,60px)}.opportunity-access{padding:25px}.opportunity-access h3{font-size:25px}.opportunity-access p{font-size:12px}.membership-aside h2{font-size:29px}.page-title>.page-eyebrow,[data-page] .page-title>.page-eyebrow,.contact-intro>.page-eyebrow{font-size:9px;margin-bottom:18px}[data-page=projects] .page-title{display:block}[data-page=projects] .page-title>.page-eyebrow{margin-bottom:18px}}
 @media(prefers-reduced-motion:reduce){[data-page-art],[data-page-art] *{animation:none!important;translate:none!important}.page-motion-toggle:before{display:none}}

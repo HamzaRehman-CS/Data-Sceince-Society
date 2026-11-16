@@ -1,0 +1,314 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Cannot reach Data Science Community website - Device is offline."><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#165dff"><title>Cannot Reach Site | Data Science Community</title><link rel="icon" href="/assets/dss-mark.svg" type="image/svg+xml"><link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/assets/tailwind.css"><link rel="stylesheet" href="/website/styles/blueprint.css"><link rel="stylesheet" href="/website/styles/page-motion.css"><script src="/assets/lucide.js" defer></script><link rel="stylesheet" href="/website/styles/student-experience.css"><style>
+.offline-page-wrap { min-height: 100vh; display: flex; flex-direction: column; justify-content: space-between; background: #ffffff; color: var(--soc-ink); font-family: Inter, system-ui, -apple-system, sans-serif; }
+.offline-main-container { width: 100%; max-width: 620px; margin: 0 auto; padding: 40px 20px 60px; display: flex; flex-direction: column; gap: 24px; }
+.offline-brand-row { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--soc-line); }
+.offline-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--soc-ink); }
+.offline-brand-symbol { width: 34px; height: 20px; color: var(--blue); }
+.offline-brand-text { font-size: 14px; font-weight: 700; line-height: 1.15; }
+
+/* Chrome-style game container */
+.offline-game-box { width: 100%; border-radius: 14px; border: 1px solid #e2e8f0; background: #f8fafc; overflow: hidden; position: relative; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04); }
+#offline-canvas { display: block; width: 100%; aspect-ratio: 560 / 220; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.offline-game-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: #ffffff; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: var(--soc-muted); }
+.offline-tap-action { background: #0f172a; color: #ffffff; border: none; border-radius: 6px; padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer; display: none; }
+@media (max-width: 640px) { .offline-tap-action { display: inline-block; } }
+
+/* Chrome-style info block */
+.offline-info-block { display: flex; flex-direction: column; gap: 14px; }
+.offline-heading { font-size: clamp(24px, 3.2vw, 32px); font-weight: 600; color: var(--soc-ink); letter-spacing: -0.025em; line-height: 1.2; margin: 0; }
+.offline-desc { font-size: 15px; line-height: 1.6; color: var(--soc-muted); margin: 0; }
+.offline-troubleshoot { font-size: 14px; color: var(--soc-muted); line-height: 1.8; margin-top: 4px; }
+.offline-troubleshoot strong { color: var(--soc-ink); display: block; margin-bottom: 4px; font-size: 13.5px; }
+.offline-troubleshoot ul { list-style: none; padding: 0; margin: 0; }
+.offline-troubleshoot li { position: relative; padding-left: 18px; margin-bottom: 4px; }
+.offline-troubleshoot li::before { content: '•'; position: absolute; left: 4px; color: var(--soc-muted); }
+
+.offline-actions-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+.offline-reconnect-btn { background: var(--blue); color: #ffffff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.15s ease; }
+.offline-reconnect-btn:hover { background: #004ee0; }
+.offline-error-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; color: #94a3b8; letter-spacing: 0.04em; }
+
+.offline-status-banner { display: none; padding: 10px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
+.offline-status-banner.online { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.offline-status-banner.checking { display: block; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+</style></head><body class="society-site" data-page="offline"><a class="skip-link" href="#main-content">Skip to content</a><div class="offline-page-wrap"><header class="offline-main-container" style="padding-bottom:0; margin-bottom:0;"><div class="offline-brand-row"><a class="offline-brand" href="index.html" title="Data Science Community Home"><div class="offline-brand-symbol"><svg viewBox="-3 0 78 44" fill="none" aria-hidden="true"><path d="M35.8 22C28.5 11 22.5 7 16 7A15 15 0 0 0 16 37c6.5 0 12.5-4 19.8-15ZM36.2 22C43.5 11 49.5 7 56 7a15 15 0 0 1 0 30c-6.5 0-12.5-4-19.8-15Z" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span class="offline-brand-text">Data Science<br>Community</span></a><button class="icon-button" onclick="toggleHamburgerMenu()" aria-label="Open navigation"><i data-lucide="menu"></i></button></div></header><main id="main-content" class="offline-main-container"><div id="offline-banner" class="offline-status-banner" role="status"></div><!-- Chrome-style Pillar Game Canvas --><div class="offline-game-box" role="region" aria-label="Offline Data Pulse Game"><canvas id="offline-canvas" width="560" height="220" aria-label="Offline game: Tap or press Space to jump over pillars"></canvas><div class="offline-game-bar"><span>Tap canvas or press Space to jump over pillars</span><button id="btn-offline-jump" class="offline-tap-action" type="button">JUMP</button></div></div><!-- Chrome-style Error & Troubleshooting Info --><div class="offline-info-block"><h1 class="offline-heading">Cannot reach Data Science Community</h1><p class="offline-desc">We can't reach the Data Science Community website right now because your device has no internet connection.</p><div class="offline-troubleshoot"><strong>Try:</strong><ul><li>Checking the network cables, modem, and router</li><li>Reconnecting to your Wi-Fi or cellular mobile data</li></ul></div><div class="offline-actions-row"><button id="btn-reconnect" class="offline-reconnect-btn" onclick="checkConnection()">Try reconnecting</button><span class="offline-error-tag">ERR_INTERNET_DISCONNECTED</span></div></div></main><footer class="offline-main-container" style="padding-top:0; border-top:1px solid var(--soc-line); color:#94a3b8; font-size:12px; display:flex; justify-content:space-between; align-items:center;"><p>© 2026 Data Science Community</p><span>Pakistan</span></footer></div><script>
+function checkConnection() {
+  const banner = document.getElementById('offline-banner');
+  banner.className = 'offline-status-banner checking';
+  banner.textContent = 'Checking connection to Data Science Community...';
+  fetch('/api/revision?ts=' + Date.now(), { method: 'GET', cache: 'no-store' })
+    .then(r => {
+      if (r.ok) {
+        banner.className = 'offline-status-banner online';
+        banner.textContent = 'Connection restored! Refreshing page...';
+        setTimeout(() => location.reload(), 1000);
+      } else {
+        throw new Error('Unreachable');
+      }
+    })
+    .catch(() => {
+      banner.className = 'offline-status-banner';
+      banner.textContent = '';
+      alert('Cannot reach Data Science Community website. Please check your internet connection.');
+    });
+}
+window.addEventListener('online', () => {
+  const banner = document.getElementById('offline-banner');
+  banner.className = 'offline-status-banner online';
+  banner.textContent = 'Internet connection detected! Reconnecting to Data Science Community...';
+  setTimeout(() => location.reload(), 1000);
+});
+
+// Self-contained Offline Pillar Bouncy Game (Chrome Dino Style for Data Science)
+(function() {
+  const canvas = document.getElementById('offline-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const jumpBtn = document.getElementById('btn-offline-jump');
+
+  const VW = 560, VH = 220;
+  const GROUND_Y = 190;
+
+  let state = 'WAITING'; // WAITING, PLAYING, GAMEOVER
+  let score = 0;
+  let highScore = 0;
+  try { highScore = parseInt(localStorage.getItem('dss_offline_high') || '0', 10) || 0; } catch(e){}
+
+  const player = {
+    x: 65,
+    y: GROUND_Y - 14,
+    radius: 11,
+    vy: 0,
+    gravity: 0.42,
+    jumpPower: -7.2,
+    grounded: true
+  };
+
+  let pillars = [];
+  let frame = 0;
+  let speed = 3.2;
+
+  function reset() {
+    player.y = GROUND_Y - 14;
+    player.vy = 0;
+    player.grounded = true;
+    pillars = [];
+    score = 0;
+    frame = 0;
+    speed = 3.2;
+  }
+
+  function jump() {
+    if (state === 'WAITING' || state === 'GAMEOVER') {
+      reset();
+      state = 'PLAYING';
+      player.vy = player.jumpPower;
+      player.grounded = false;
+      return;
+    }
+    if (state === 'PLAYING' && player.grounded) {
+      player.vy = player.jumpPower;
+      player.grounded = false;
+    }
+  }
+
+  // Keyboard & Touch Handlers
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      jump();
+    }
+  });
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    jump();
+  });
+  if (jumpBtn) {
+    jumpBtn.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      jump();
+    });
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = rect.width * dpr;
+    canvas.height = (rect.width * (VH / VW)) * dpr;
+    ctx.scale(canvas.width / VW, canvas.height / VH);
+  }
+  window.addEventListener('resize', resize);
+  setTimeout(resize, 40);
+
+  function spawnPillar() {
+    // Variable heights: 26 to 52 px
+    const h = 28 + Math.floor(Math.random() * 26);
+    const w = 18 + Math.floor(Math.random() * 8);
+    pillars.push({
+      x: VW + 20,
+      y: GROUND_Y - h,
+      width: w,
+      height: h,
+      passed: false
+    });
+  }
+
+  function update() {
+    frame++;
+
+    if (state === 'PLAYING') {
+      // Speed scales slowly as score increases (endless)
+      speed = 3.2 + Math.min(score * 0.005, 5.0);
+
+      // Player physics
+      player.vy += player.gravity;
+      player.y += player.vy;
+      if (player.y >= GROUND_Y - player.radius) {
+        player.y = GROUND_Y - player.radius;
+        player.vy = 0;
+        player.grounded = true;
+      }
+
+      // Distance score
+      if (frame % 6 === 0) {
+        score++;
+      }
+
+      // Spawn pillars procedurally
+      const interval = Math.max(60, Math.floor(110 - Math.min(score * 0.1, 50)));
+      if (frame % interval === 0) {
+        spawnPillar();
+      }
+
+      // Update pillars & collision
+      for (let i = pillars.length - 1; i >= 0; i--) {
+        const p = pillars[i];
+        p.x -= speed;
+
+        if (!p.passed && p.x + p.width < player.x) {
+          p.passed = true;
+          score += 5;
+        }
+
+        // Hitbox collision check (circle vs rect)
+        const closestX = Math.max(p.x, Math.min(player.x, p.x + p.width));
+        const closestY = Math.max(p.y, Math.min(player.y, p.y + p.height));
+        const dx = player.x - closestX;
+        const dy = player.y - closestY;
+        if ((dx * dx + dy * dy) < (player.radius - 2) * (player.radius - 2)) {
+          state = 'GAMEOVER';
+          if (score > highScore) {
+            highScore = score;
+            try { localStorage.setItem('dss_offline_high', String(highScore)); } catch(e){}
+          }
+          return;
+        }
+
+        if (p.x < -40) pillars.splice(i, 1);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, VW, VH);
+
+    // Clean background
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, VW, VH);
+
+    // Ground baseline (Chrome Dino style)
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    ctx.lineTo(VW, GROUND_Y);
+    ctx.stroke();
+
+    // Baseline tick marks scrolling
+    const offset = (frame * speed) % 24;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    for (let x = -offset; x < VW; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x, GROUND_Y + 3);
+      ctx.lineTo(x + 4, GROUND_Y + 3);
+      ctx.stroke();
+    }
+
+    // Score HUD (top right in Chrome arcade format)
+    ctx.fillStyle = '#64748b';
+    ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'right';
+    const sStr = String(score).padStart(5, '0');
+    const hStr = String(highScore).padStart(5, '0');
+    ctx.fillText(`HI ${hStr}   ${sStr}`, VW - 18, 24);
+
+    // Draw Pillars (Clean slate pillars)
+    for (const p of pillars) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(p.x, p.y, p.width, p.height);
+
+      // Top cap on pillar
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(p.x - 2, p.y, p.width + 4, 3);
+    }
+
+    // Draw Player: Data Signal Node
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // Outer subtle ring
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius + 3, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Solid core
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center spark
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-2, -2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // WAITING SCREEN
+    if (state === 'WAITING') {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '600 14px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Press Space or Tap to play', VW / 2, 90);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px Inter, sans-serif';
+      ctx.fillText('Jump over pillars while offline', VW / 2, 114);
+    }
+
+    // GAMEOVER SCREEN
+    if (state === 'GAMEOVER') {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 16px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('GAME OVER', VW / 2, 85);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12.5px Inter, sans-serif';
+      ctx.fillText('Press Space or Tap to try again', VW / 2, 110);
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script><script src="/app.js"></script><script src="/website/scripts/society.js"></script><script src="/website/scripts/page-motion.js"></script></body></html>

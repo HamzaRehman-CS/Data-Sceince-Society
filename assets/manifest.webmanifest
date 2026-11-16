@@ -1,0 +1,17 @@
+{
+  "name": "Data Science Community Pakistan",
+  "short_name": "DSS Pakistan",
+  "description": "An independent student data science society learning and building together across Pakistan.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#165dff",
+  "icons": [
+    {
+      "src": "/assets/dss-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

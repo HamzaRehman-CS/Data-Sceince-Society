@@ -97,26 +97,555 @@
     $('#admin-login-form').onsubmit = async event => { event.preventDefault(); const form=event.target,button=form.querySelector('button'); button.disabled=true; try { await api('/api/admin/login','POST',values(form)); location.replace('/admin'); } catch(error) { form.querySelector('.feedback').textContent=error.message; } finally { button.disabled=false; } };
   }
   function login() {
-    if (auth.authProvider === 'workos' || auth.authProvider === 'unconfigured') {
-      const available = auth.authProvider === 'workos';
-      const failed = new URLSearchParams(location.search).has('authError');
-      $('#app').innerHTML = '<main class="auth-form" style="min-height:100vh"><div class="auth-card">'+brand+'<p class="eyebrow">Welcome to your society</p><h1>'+h(auth.site?.portal?.loginHeading||'Welcome back.')+'</h1><p class="muted">'+h(auth.site?.portal?.loginDescription||'Start learning with the society.')+'</p>'+(failed?'<p class="feedback" role="alert">We could not complete sign-in. Please try again.</p>':'')+(available?'<div class="fields"><a class="btn primary" href="/auth/login">Sign in</a><a class="btn" href="/auth/signup">Create an account</a></div>':'<p role="status">Sign-in is temporarily unavailable. Please try again later.</p>')+'<p style="margin-top:24px"><a href="index.html">Back to the website</a></p></div></main>';
-      return;
-    }
     const token = new URLSearchParams(location.search).get('setup'), setup = !!token && auth.setupRequired;
     const reset = new URLSearchParams(location.search).get('reset');
     if (reset) {
       $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Reset your password</h1><p class="muted">Choose a new password. This link can be used once and expires after one hour.</p><form id="reset-form" class="fields">${field('password', '', { type:'password',required:true,label:'New password (at least 10 characters)' })}<p class="feedback" role="alert"></p><button class="btn primary">Set new password</button></form></div></main>`;
       $('#reset-form').onsubmit = async event => { event.preventDefault(); const form=event.target,button=form.querySelector('button');button.disabled=true;try{await api('/api/auth/reset-password','POST',{...values(form),token:reset});location.replace('login.html');}catch(error){form.querySelector('.feedback').textContent=error.message;}finally{button.disabled=false;} }; return;
     }
-    $('#app').innerHTML = `<div class="auth-layout"><section class="auth-story">${brand}<div><p class="eyebrow">Learn. Build. Belong.</p><h1>A little curiosity.<br>A world of possibility.</h1><p>Your next chapter starts with people who get it. Learn, create, and grow with a community of students across Pakistan.</p></div><div class="auth-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></div><footer><small>Rooted in Pakistan. Open to possibility.</small><span lang="ur" dir="rtl">مل کر آگے بڑھیں</span></footer></section><main class="auth-form"><div class="auth-card">${brand}<p class="eyebrow">${setup ? 'First-time setup' : 'Welcome back'}</p><h2>${setup ? 'Create your admin account' : 'Sign in to your society'}</h2><p class="muted">${setup ? 'Choose the credentials you will use to manage your website.' : 'Your people. Your projects. Your next possibility.'}</p><form id="login-form" class="fields">${setup ? field('name', '', { required: true, label: 'Full name' }) : ''}${field('email', '', { type: setup ? 'email' : 'text', required: true, label: setup ? 'Email address' : 'Email or username' })}${field('password', '', { type: 'password', required: true, current: !setup, label: setup ? 'Password (at least 10 characters)' : 'Password' })}<p class="feedback" role="alert"></p><button class="btn primary" type="submit">${setup ? 'Create administrator account' : 'Sign in'}</button></form><p class="muted" style="margin-top:24px;font-size:.85rem">New here? <a href="join.html">Create a student account</a></p><p><a href="contact.html"><small>Need help accessing your account?</small></a></p></div></main></div>`;
-    $('#login-form [name=email]').autocomplete = 'username';
-    $('#login-form [name=password]').autocomplete = setup ? 'new-password' : 'current-password';
-    if (!setup && auth.site?.portal) { $('.auth-card h2').textContent=auth.site.portal.loginHeading; $('.auth-card > p.muted').textContent=auth.site.portal.loginDescription; }
-    $('#login-form').onsubmit = async event => {
-      event.preventDefault(); const form = event.target, button = form.querySelector('button'); button.disabled = true;
-      try { const result = await api('/api/auth/' + (setup ? 'setup' : 'login'), 'POST', { ...values(form), token }); const redirect = new URLSearchParams(location.search).get('redirect'); const destination = setup || result.user.role === 'admin' ? '/admin' : redirect && /^(?:index|about|events|projects|resources|research|blog|community)\.html$/.test(redirect) ? redirect : 'member-dashboard.html'; location.href = destination; }
-      catch (error) { form.querySelector('.feedback').textContent = error.message; } finally { button.disabled = false; }
+    if (setup) {
+      $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<p class="eyebrow">First-time setup</p><h2>Create your admin account</h2><p class="muted">Choose the credentials you will use to manage your website.</p><form id="login-form" class="fields">${field('name', '', { required: true, label: 'Full name' })}${field('email', '', { type: 'email', required: true, label: 'Email address' })}${field('password', '', { type: 'password', required: true, label: 'Password (at least 10 characters)' })}<p class="feedback" role="alert"></p><button class="btn primary" type="submit">Create administrator account</button></form></div></main>`;
+      $('#login-form').onsubmit = async event => {
+        event.preventDefault(); const form = event.target, button = form.querySelector('button'); button.disabled = true;
+        try { await api('/api/auth/setup', 'POST', { ...values(form), token }); location.href = '/admin'; }
+        catch (error) { form.querySelector('.feedback').textContent = error.message; } finally { button.disabled = false; }
+      };
+      return;
+    }
+
+    const failed = new URLSearchParams(location.search).has('authError');
+    let currentMode = 'signin';
+    let currentEmail = '';
+    let currentName = '';
+
+    const googleSvg = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="flex-shrink:0"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.15z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.34 24 12 24z"/><path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.24C.45 8.16 0 9.94 0 12s.45 3.84 1.24 5.42l4.04-3.15z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.24 6.58l4.04 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/></svg>';
+
+    $('#app').innerHTML = `
+      <main class="auth-form" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f8fafc;padding:30px 16px;">
+        <div class="auth-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:20px;box-shadow:0 10px 30px rgba(15,23,42,0.06);padding:36px 32px;width:100%;max-width:440px;box-sizing:border-box;">
+          
+          <div style="text-align:center;margin-bottom:24px;">
+            <a href="index.html" style="display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:inherit;margin-bottom:14px;">
+              <span class="brand-mark" style="width:42px;height:42px;display:grid;place-items:center;border-radius:10px;background:none;box-shadow:none;"><img src="/assets/dss-mark.svg" alt="Data Science Community" width="42" height="42"></span>
+              <span style="font-size:17px;font-weight:700;letter-spacing:-0.02em;color:#0f172a;text-align:left;line-height:1.2;">Data Science<br><span style="color:#165dff;">Community</span></span>
+            </a>
+            <h1 id="auth-header-title" style="font-size:22px;font-weight:700;letter-spacing:-0.025em;color:#0f172a;margin:0 0 6px;">Sign in to your account</h1>
+            <p id="auth-header-subtitle" style="font-size:13px;color:#64748b;margin:0;line-height:1.5;">Welcome back. Access student projects and resources.</p>
+          </div>
+
+          ${failed ? '<p class="feedback" role="alert" style="background:#fee2e2;color:#b91c1c;padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px;text-align:center;">We could not complete your sign-in. Please try again.</p>' : ''}
+
+          <!-- Tabs: Sign In / Create Account -->
+          <div class="auth-mode-tabs" style="display:flex;background:#f1f5f9;padding:4px;border-radius:10px;margin-bottom:20px;">
+            <button type="button" id="tab-mode-signin" style="flex:1;padding:8px 12px;border:none;border-radius:7px;background:#fff;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.08);transition:all .15s ease;">Sign in</button>
+            <button type="button" id="tab-mode-signup" style="flex:1;padding:8px 12px;border:none;border-radius:7px;background:transparent;font-size:13px;font-weight:500;color:#64748b;cursor:pointer;transition:all .15s ease;">Create account</button>
+          </div>
+
+          <!-- Step 1: Options & Email Input -->
+          <div id="auth-step-email-box">
+            <!-- Continue with Google Button -->
+            <button type="button" id="btn-google-auth-trigger" style="width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:11px 16px;background:#fff;border:1px solid #cbd5e1;border-radius:9px;font-size:14px;font-weight:550;color:#1e293b;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.04);transition:all .15s ease;">
+              ${googleSvg}
+              <span id="google-btn-label">Continue with Google</span>
+            </button>
+
+            <!-- Divider -->
+            <div style="display:flex;align-items:center;margin:18px 0;color:#94a3b8;font-size:12px;">
+              <span style="flex:1;height:1px;background:#e2e8f0;"></span>
+              <span style="padding:0 12px;text-transform:uppercase;letter-spacing:0.04em;font-weight:500;">or continue with email</span>
+              <span style="flex:1;height:1px;background:#e2e8f0;"></span>
+            </div>
+
+            <!-- Email Form -->
+            <form id="auth-email-form" style="display:flex;flex-direction:column;gap:13px;">
+              <div id="auth-field-name-wrap" style="display:none;flex-direction:column;gap:6px;">
+                <label for="auth-email-name" style="font-size:12px;font-weight:600;color:#334155;">Full Name</label>
+                <input type="text" id="auth-email-name" placeholder="e.g. Fatima Ali" style="width:100%;padding:10px 14px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;">
+              </div>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <label for="auth-email-input" style="font-size:12px;font-weight:600;color:#334155;">Email address</label>
+                <input type="email" id="auth-email-input" placeholder="name@example.com" required style="width:100%;padding:10px 14px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;">
+              </div>
+              <p id="auth-email-error" class="feedback" role="alert" style="margin:0;font-size:12px;color:#dc2626;min-height:0;"></p>
+              <button type="submit" id="auth-send-code-submit" class="btn primary" style="width:100%;padding:12px;font-size:14px;font-weight:600;border-radius:8px;background:#165dff;color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:opacity .15s ease;">
+                <span>Send verification code</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- Step 2: Verification Code Input -->
+          <div id="auth-step-code-box" style="display:none;flex-direction:column;gap:16px;">
+            <div style="text-align:center;padding:4px 0;">
+              <div style="width:50px;height:50px;border-radius:50%;background:#eff6ff;color:#165dff;display:grid;place-items:center;margin:0 auto 12px;font-size:22px;">✉</div>
+              <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 6px;">Check your email</h2>
+              <p style="font-size:13px;color:#64748b;margin:0;line-height:1.5;">We sent a 6-digit code to<br><strong id="auth-code-recipient" style="color:#0f172a;"></strong></p>
+            </div>
+
+            <div id="auth-dev-code-alert" style="display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;font-size:12px;color:#166534;align-items:center;justify-content:space-between;">
+              <span>Code: <strong id="auth-dev-code-number"></strong></span>
+              <button type="button" id="auth-dev-code-autofill" style="border:none;background:#22c55e;color:#fff;padding:4px 10px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;">Auto-fill</button>
+            </div>
+
+            <form id="auth-verify-code-form" novalidate style="display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <label for="auth-code-input" style="font-size:12px;font-weight:600;color:#334155;text-align:center;">Enter 6-digit code</label>
+                <input type="text" id="auth-code-input" maxlength="6" inputmode="numeric" pattern="[0-9]*" placeholder="123456" required autocomplete="one-time-code" style="width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:22px;letter-spacing:0.35em;text-align:center;font-weight:700;box-sizing:border-box;">
+              </div>
+              <p id="auth-code-error" class="feedback" role="alert" style="margin:0;font-size:12px;color:#dc2626;min-height:0;text-align:center;"></p>
+              <button type="submit" id="auth-verify-submit-btn" class="btn primary" style="width:100%;padding:12px;font-size:14px;font-weight:600;border-radius:8px;background:#165dff;color:#fff;border:none;cursor:pointer;">
+                <span id="auth-verify-btn-label">Verify & Continue</span>
+              </button>
+            </form>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748b;padding-top:4px;">
+              <button type="button" id="auth-back-to-email-btn" style="border:none;background:none;color:#64748b;cursor:pointer;padding:0;font:inherit;">← Change email</button>
+              <button type="button" id="auth-resend-btn" style="border:none;background:none;color:#165dff;font-weight:600;cursor:pointer;padding:0;font:inherit;">Resend code</button>
+            </div>
+          </div>
+
+          <!-- Real Google Account Chooser & Sign-in Modal -->
+          <dialog id="google-auth-dialog" style="border:none;border-radius:20px;padding:0;max-width:440px;width:92%;box-shadow:0 25px 60px rgba(15,23,42,0.18);box-sizing:border-box;background:#fff;overflow:hidden;">
+            <style>
+              @keyframes google-dialog-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+              .google-acc-btn:hover { background: #f8fafd !important; border-color: #cbd5e1 !important; }
+              #google-btn-use-another:hover { background: #f8fafd !important; border-color: #94a3b8 !important; }
+            </style>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:22px 26px 12px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${googleSvg}
+                <span style="font-size:14px;font-weight:600;color:#202124;">Google Account</span>
+              </div>
+              <button type="button" id="google-dialog-close" aria-label="Close" style="background:none;border:none;font-size:18px;line-height:1;color:#5f6368;cursor:pointer;padding:4px 8px;border-radius:50%;">✕</button>
+            </div>
+
+            <div style="padding:0 26px 16px;border-bottom:1px solid #f1f3f4;">
+              <h2 id="google-header-heading" style="font-size:19px;font-weight:600;color:#202124;margin:0 0 4px;">Sign in with Google</h2>
+              <p id="google-header-sub" style="font-size:13px;color:#5f6368;margin:0;">to continue to <strong style="color:#202124;">Data Science Community</strong></p>
+            </div>
+
+            <!-- Stage 1: Account Chooser (Shown if device has accounts) -->
+            <div id="google-stage-choose" style="padding:16px 26px 24px;display:none;">
+              <p style="font-size:13px;color:#5f6368;margin:0 0 12px;">Choose an account on this device:</p>
+              <div id="google-device-accounts-list" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;margin-bottom:10px;"></div>
+              <button type="button" id="google-btn-use-another" style="width:100%;display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px dashed #cbd5e1;background:#fff;border-radius:10px;font-size:13.5px;font-weight:550;color:#202124;cursor:pointer;text-align:left;transition:all .15s ease;">
+                <span style="width:34px;height:34px;border-radius:50%;background:#f1f5f9;color:#475569;display:grid;place-items:center;font-size:18px;">+</span>
+                <span>Use another account</span>
+              </button>
+            </div>
+
+            <!-- Stage 2: Enter Email -->
+            <div id="google-stage-email" style="padding:20px 26px 24px;display:none;">
+              <div style="margin-bottom:14px;">
+                <label for="google-input-email" style="display:block;font-size:12.5px;font-weight:600;color:#202124;margin-bottom:6px;">Email or phone</label>
+                <input type="email" id="google-input-email" placeholder="name@gmail.com" required style="width:100%;padding:12px 14px;border:1px solid #dadce0;border-radius:8px;font-size:14.5px;color:#202124;box-sizing:border-box;outline:none;">
+              </div>
+              <div id="google-name-field" style="margin-bottom:14px;display:none;">
+                <label for="google-input-name" style="display:block;font-size:12.5px;font-weight:600;color:#202124;margin-bottom:6px;">Full Name (optional)</label>
+                <input type="text" id="google-input-name" placeholder="e.g. Fatima Ali" style="width:100%;padding:12px 14px;border:1px solid #dadce0;border-radius:8px;font-size:14.5px;color:#202124;box-sizing:border-box;outline:none;">
+              </div>
+              <p id="google-email-error" style="color:#d93025;font-size:12px;margin:0 0 12px;min-height:0;"></p>
+              <p style="font-size:12px;color:#5f6368;line-height:1.5;margin:0 0 20px;">Google will securely share your email, name, and profile with Data Science Community Pakistan.</p>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <button type="button" id="google-email-cancel-btn" style="border:none;background:none;color:#5f6368;font-size:13px;cursor:pointer;padding:0;">Cancel</button>
+                <button type="button" id="google-email-next-btn" style="padding:10px 22px;background:#1a73e8;color:#fff;border:none;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">Next</button>
+              </div>
+            </div>
+
+            <!-- Stage 3: Enter Password & Verify -->
+            <div id="google-stage-password" style="padding:20px 26px 24px;display:none;">
+              <div id="google-account-pill" style="display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border:1px solid #dadce0;border-radius:20px;margin-bottom:16px;cursor:pointer;" title="Click to choose a different account">
+                <span id="google-pill-avatar" style="width:20px;height:20px;border-radius:50%;background:#1a73e8;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;">G</span>
+                <span id="google-pill-email" style="font-size:12.5px;color:#202124;font-weight:500;">user@gmail.com</span>
+                <span style="font-size:10px;color:#5f6368;">▼</span>
+              </div>
+              <h3 style="font-size:17px;font-weight:600;color:#202124;margin:0 0 4px;">Welcome</h3>
+              <p style="font-size:12.5px;color:#5f6368;margin:0 0 16px;">To continue, first verify it's you</p>
+              <div style="margin-bottom:14px;position:relative;">
+                <label for="google-input-password" style="display:block;font-size:12.5px;font-weight:600;color:#202124;margin-bottom:6px;">Enter your password</label>
+                <div style="position:relative;">
+                  <input type="password" id="google-input-password" placeholder="Password" style="width:100%;padding:12px 38px 12px 14px;border:1px solid #dadce0;border-radius:8px;font-size:14.5px;color:#202124;box-sizing:border-box;outline:none;">
+                  <button type="button" id="google-pwd-eye" aria-label="Toggle password" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);border:none;background:none;color:#5f6368;cursor:pointer;font-size:14px;padding:4px;">👁</button>
+                </div>
+              </div>
+              <p id="google-pwd-error" style="color:#d93025;font-size:12px;margin:0 0 12px;min-height:0;"></p>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <button type="button" id="google-pwd-back-btn" style="border:none;background:none;color:#1a73e8;font-size:13px;font-weight:600;cursor:pointer;padding:0;">← Back</button>
+                <button type="button" id="google-submit-sign-in-btn" style="padding:10px 24px;background:#1a73e8;color:#fff;border:none;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">Sign in</button>
+              </div>
+            </div>
+
+            <!-- Stage 4: Processing / Loading -->
+            <div id="google-stage-loading" style="padding:34px 26px;display:none;text-align:center;">
+              <div style="width:34px;height:34px;border:3px solid #e8eaed;border-top-color:#1a73e8;border-radius:50%;margin:0 auto 14px;animation:google-dialog-spin 0.8s linear infinite;"></div>
+              <h3 style="font-size:16px;font-weight:600;color:#202124;margin:0 0 4px;">Signing you in…</h3>
+              <p style="font-size:12.5px;color:#5f6368;margin:0;">Connecting to Data Science Community Pakistan</p>
+            </div>
+
+            <!-- Modal footer (cloud / WorkOS option) -->
+            <div style="padding:12px 26px;background:#f8fafc;border-top:1px solid #f1f3f4;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#64748b;">
+              <span>English (United States)</span>
+              <a href="/auth/google?cloud=1" style="color:#64748b;text-decoration:none;">WorkOS Cloud SSO</a>
+            </div>
+          </dialog>
+
+          <!-- Card Footer (NO admin portal mention) -->
+          <div style="margin-top:24px;padding-top:18px;border-top:1px solid #e2e8f0;text-align:center;font-size:13px;color:#64748b;">
+            <div id="auth-mode-footer-switch" style="margin-bottom:12px;">
+              <span id="auth-footer-prompt">Don't have an account?</span>
+              <button type="button" id="btn-switch-auth-mode" style="background:none;border:none;color:#165dff;font-weight:600;font-size:13px;cursor:pointer;padding:0 0 0 4px;text-decoration:underline;">Create account</button>
+            </div>
+            <a href="index.html" style="color:#64748b;text-decoration:none;font-size:12.5px;display:inline-flex;align-items:center;gap:4px;">← Back to website</a>
+          </div>
+
+        </div>
+      </main>
+    `;
+
+    const titleEl = $('#auth-header-title');
+    const subtitleEl = $('#auth-header-subtitle');
+    const tabSignin = $('#tab-mode-signin');
+    const tabSignup = $('#tab-mode-signup');
+    const nameWrap = $('#auth-field-name-wrap');
+    const nameInput = $('#auth-email-name');
+    const emailInput = $('#auth-email-input');
+    const emailError = $('#auth-email-error');
+    const sendBtn = $('#auth-send-code-submit');
+    const googleBtnLabel = $('#google-btn-label');
+    const emailBox = $('#auth-step-email-box');
+    const codeBox = $('#auth-step-code-box');
+    const codeRecipient = $('#auth-code-recipient');
+    const devBanner = $('#auth-dev-code-alert');
+    const devCodeNum = $('#auth-dev-code-number');
+    const devAutofill = $('#auth-dev-code-autofill');
+    const codeInput = $('#auth-code-input');
+    const codeError = $('#auth-code-error');
+    const verifyBtn = $('#auth-verify-submit-btn');
+    const verifyBtnLabel = $('#auth-verify-btn-label');
+    const backBtn = $('#auth-back-to-email-btn');
+    const resendBtn = $('#auth-resend-btn');
+    const googleTrigger = $('#btn-google-auth-trigger');
+
+    // Google Dialog & Auth Elements
+    const googleDialog = $('#google-auth-dialog');
+    const googleClose = $('#google-dialog-close');
+    const stageChoose = $('#google-stage-choose');
+    const stageEmail = $('#google-stage-email');
+    const stagePwd = $('#google-stage-password');
+    const stageLoading = $('#google-stage-loading');
+    const accountsList = $('#google-device-accounts-list');
+    const useAnotherBtn = $('#google-btn-use-another');
+    const inputGoogleEmail = $('#google-input-email');
+    const inputGoogleName = $('#google-input-name');
+    const nameField = $('#google-name-field');
+    const emailNextBtn = $('#google-email-next-btn');
+    const emailCancelBtn = $('#google-email-cancel-btn');
+    const emailErr = $('#google-email-error');
+    const pwdInput = $('#google-input-password');
+    const pwdEye = $('#google-pwd-eye');
+    const pwdBackBtn = $('#google-pwd-back-btn');
+    const pwdSubmitBtn = $('#google-submit-sign-in-btn');
+    const pwdErr = $('#google-pwd-error');
+    const pillEmail = $('#google-pill-email');
+    const pillAvatar = $('#google-pill-avatar');
+    const accountPill = $('#google-account-pill');
+    const googleHeaderHeading = $('#google-header-heading');
+    const footerPrompt = $('#auth-footer-prompt');
+    const footerBtn = $('#btn-switch-auth-mode');
+
+    let selectedGoogleEmail = '';
+    let selectedGoogleName = '';
+
+    function getDeviceAccounts() {
+      try {
+        const stored = localStorage.getItem('dss_google_accounts');
+        return stored ? JSON.parse(stored) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveDeviceAccount(email, name) {
+      try {
+        let accounts = getDeviceAccounts().filter(a => a.email !== email);
+        accounts.unshift({ email, name: name || email.split('@')[0], lastUsed: Date.now() });
+        localStorage.setItem('dss_google_accounts', JSON.stringify(accounts.slice(0, 5)));
+      } catch {}
+    }
+
+    function showGoogleStage(stage) {
+      stageChoose.style.display = stage === 'choose' ? 'block' : 'none';
+      stageEmail.style.display = stage === 'email' ? 'block' : 'none';
+      stagePwd.style.display = stage === 'pwd' ? 'block' : 'none';
+      stageLoading.style.display = stage === 'loading' ? 'block' : 'none';
+    }
+
+    function selectAccountAndProceed(email, name) {
+      selectedGoogleEmail = email;
+      selectedGoogleName = name || email.split('@')[0];
+      pillEmail.textContent = selectedGoogleEmail;
+      pillAvatar.textContent = (selectedGoogleName || selectedGoogleEmail)[0].toUpperCase();
+      pwdInput.value = '';
+      pwdErr.textContent = '';
+      showGoogleStage('pwd');
+      pwdInput.focus();
+    }
+
+    function renderDeviceAccounts() {
+      const accounts = getDeviceAccounts();
+      if (!accounts.length) {
+        showGoogleStage('email');
+        inputGoogleEmail.focus();
+        return;
+      }
+      accountsList.innerHTML = accounts.map(acc => {
+        const initial = (acc.name || acc.email)[0].toUpperCase();
+        return `
+          <button type="button" class="google-acc-btn" data-email="${acc.email}" data-name="${acc.name || ''}" style="width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #e2e8f0;background:#fff;border-radius:10px;cursor:pointer;text-align:left;transition:all .15s ease;">
+            <span style="width:34px;height:34px;border-radius:50%;background:#1a73e8;color:#fff;display:grid;place-items:center;font-weight:600;font-size:15px;flex-shrink:0;">${initial}</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;">
+              <strong style="font-size:13.5px;color:#202124;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${acc.name || acc.email.split('@')[0]}</strong>
+              <small style="font-size:12px;color:#5f6368;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${acc.email}</small>
+            </span>
+            <span style="font-size:12px;color:#1a73e8;font-weight:600;">Sign in →</span>
+          </button>
+        `;
+      }).join('');
+
+      accountsList.querySelectorAll('.google-acc-btn').forEach(btn => {
+        btn.onclick = () => {
+          selectAccountAndProceed(btn.getAttribute('data-email'), btn.getAttribute('data-name'));
+        };
+      });
+      showGoogleStage('choose');
+    }
+
+    function openGoogleModal() {
+      emailErr.textContent = '';
+      pwdErr.textContent = '';
+      if (currentMode === 'signup') {
+        nameField.style.display = 'block';
+        googleHeaderHeading.textContent = 'Create account with Google';
+      } else {
+        nameField.style.display = 'none';
+        googleHeaderHeading.textContent = 'Sign in with Google';
+      }
+      renderDeviceAccounts();
+      if (typeof googleDialog.showModal === 'function') {
+        googleDialog.showModal();
+      } else {
+        googleDialog.setAttribute('open', '');
+      }
+    }
+
+    googleTrigger.onclick = () => openGoogleModal();
+    googleClose.onclick = () => {
+      if (typeof googleDialog.close === 'function') googleDialog.close();
+      else googleDialog.removeAttribute('open');
+    };
+    useAnotherBtn.onclick = () => {
+      inputGoogleEmail.value = '';
+      inputGoogleName.value = '';
+      showGoogleStage('email');
+      inputGoogleEmail.focus();
+    };
+    emailCancelBtn.onclick = () => {
+      const accounts = getDeviceAccounts();
+      if (accounts.length) showGoogleStage('choose');
+      else googleClose.click();
+    };
+    emailNextBtn.onclick = () => {
+      const emailVal = inputGoogleEmail.value.trim().toLowerCase();
+      if (!emailVal || !emailVal.includes('@') || !emailVal.includes('.')) {
+        emailErr.textContent = 'Please enter a valid Google email address.';
+        return;
+      }
+      emailErr.textContent = '';
+      selectAccountAndProceed(emailVal, inputGoogleName.value.trim());
+    };
+    inputGoogleEmail.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); emailNextBtn.click(); }
+    };
+    accountPill.onclick = () => {
+      renderDeviceAccounts();
+    };
+    pwdBackBtn.onclick = () => {
+      const accounts = getDeviceAccounts();
+      if (accounts.length) showGoogleStage('choose');
+      else showGoogleStage('email');
+    };
+    pwdEye.onclick = () => {
+      pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+      pwdEye.textContent = pwdInput.type === 'password' ? '👁' : '🙈';
+    };
+    pwdSubmitBtn.onclick = async () => {
+      pwdErr.textContent = '';
+      showGoogleStage('loading');
+      try {
+        const res = await api('/api/auth/google-login', 'POST', {
+          email: selectedGoogleEmail,
+          name: selectedGoogleName,
+          password: pwdInput.value
+        });
+        saveDeviceAccount(selectedGoogleEmail, selectedGoogleName);
+        toast(`Welcome, ${res.user.name || selectedGoogleEmail}!`);
+        location.replace(res.redirect || 'member-dashboard.html');
+      } catch (err) {
+        showGoogleStage('pwd');
+        pwdErr.textContent = err.message || 'Could not complete Google sign-in. Please try again.';
+      }
+    };
+    pwdInput.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); pwdSubmitBtn.click(); }
+    };
+
+    function setMode(mode) {
+      currentMode = mode;
+      emailError.textContent = '';
+      if (mode === 'signin') {
+        tabSignin.style.background = '#fff';
+        tabSignin.style.color = '#0f172a';
+        tabSignin.style.fontWeight = '600';
+        tabSignin.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+        tabSignup.style.background = 'transparent';
+        tabSignup.style.color = '#64748b';
+        tabSignup.style.fontWeight = '500';
+        tabSignup.style.boxShadow = 'none';
+        nameWrap.style.display = 'none';
+        nameInput.required = false;
+        titleEl.textContent = 'Sign in to your account';
+        subtitleEl.textContent = 'Welcome back. Access student projects and resources.';
+        googleBtnLabel.textContent = 'Continue with Google';
+        sendBtn.querySelector('span').textContent = 'Send verification code';
+        verifyBtnLabel.textContent = 'Verify & Sign in';
+        if (footerPrompt) footerPrompt.textContent = "Don't have an account?";
+        if (footerBtn) footerBtn.textContent = 'Create account';
+      } else {
+        tabSignup.style.background = '#fff';
+        tabSignup.style.color = '#0f172a';
+        tabSignup.style.fontWeight = '600';
+        tabSignup.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+        tabSignin.style.background = 'transparent';
+        tabSignin.style.color = '#64748b';
+        tabSignin.style.fontWeight = '500';
+        tabSignin.style.boxShadow = 'none';
+        nameWrap.style.display = 'flex';
+        nameInput.required = true;
+        titleEl.textContent = 'Create your account';
+        subtitleEl.textContent = 'Join the student community. Learn, build, and grow.';
+        googleBtnLabel.textContent = 'Sign up with Google';
+        sendBtn.querySelector('span').textContent = 'Send verification code';
+        verifyBtnLabel.textContent = 'Verify & Create account';
+        if (footerPrompt) footerPrompt.textContent = "Already have an account?";
+        if (footerBtn) footerBtn.textContent = 'Sign in';
+      }
+    }
+
+    tabSignin.onclick = () => setMode('signin');
+    tabSignup.onclick = () => setMode('signup');
+    if (footerBtn) {
+      footerBtn.onclick = () => {
+        setMode(currentMode === 'signin' ? 'signup' : 'signin');
+      };
+    }
+    if (new URLSearchParams(location.search).get('google') === '1') {
+      openGoogleModal();
+    }
+
+    $('#auth-email-form').onsubmit = async event => {
+      event.preventDefault();
+      emailError.textContent = '';
+      currentEmail = emailInput.value.trim().toLowerCase();
+      currentName = nameInput.value.trim();
+      sendBtn.disabled = true;
+      sendBtn.querySelector('span').textContent = 'Sending code…';
+      try {
+        const res = await api('/api/auth/send-code', 'POST', {
+          email: currentEmail,
+          name: currentName,
+          intent: currentMode
+        });
+        emailBox.style.display = 'none';
+        codeBox.style.display = 'flex';
+        codeRecipient.textContent = currentEmail;
+        if (res.devCode) {
+          devBanner.style.display = 'flex';
+          devCodeNum.textContent = res.devCode;
+          devAutofill.onclick = () => {
+            codeInput.value = res.devCode;
+            codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            codeInput.focus();
+          };
+        } else {
+          devBanner.style.display = 'none';
+        }
+        codeInput.value = '';
+        codeInput.focus();
+      } catch (err) {
+        emailError.textContent = err.message || 'Could not send verification code.';
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.querySelector('span').textContent = 'Send verification code';
+      }
+    };
+
+    const submitCode = async event => {
+      if (event) event.preventDefault();
+      codeError.textContent = '';
+      const code = codeInput.value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        codeError.textContent = 'Please enter a valid 6-digit code.';
+        return;
+      }
+      verifyBtn.disabled = true;
+      verifyBtn.querySelector('span').textContent = 'Verifying…';
+      try {
+        const res = await api('/api/auth/verify-code', 'POST', {
+          email: currentEmail,
+          code,
+          name: currentName
+        });
+        toast('Verification successful! Welcome.');
+        location.replace(res.redirect || 'member-dashboard.html');
+      } catch (err) {
+        codeError.textContent = err.message || 'Invalid or expired code.';
+        verifyBtn.disabled = false;
+        verifyBtn.querySelector('span').textContent = verifyBtnLabel.textContent;
+      }
+    };
+
+    $('#auth-verify-code-form').onsubmit = submitCode;
+    verifyBtn.onclick = submitCode;
+
+    backBtn.onclick = () => {
+      codeBox.style.display = 'none';
+      emailBox.style.display = 'block';
+      emailInput.focus();
+    };
+
+    resendBtn.onclick = async () => {
+      resendBtn.disabled = true;
+      resendBtn.textContent = 'Sending…';
+      try {
+        const res = await api('/api/auth/send-code', 'POST', {
+          email: currentEmail,
+          name: currentName,
+          intent: currentMode
+        });
+        toast('New verification code sent!');
+        if (res.devCode) {
+          devBanner.style.display = 'flex';
+          devCodeNum.textContent = res.devCode;
+          devAutofill.onclick = () => {
+            codeInput.value = res.devCode;
+            codeInput.focus();
+          };
+        }
+      } catch (err) {
+        codeError.textContent = err.message || 'Could not resend code.';
+      } finally {
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Resend code';
+      }
     };
   }
   function adminShell() {

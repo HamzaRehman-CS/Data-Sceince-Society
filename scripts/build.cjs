@@ -5,9 +5,9 @@ fs.mkdirSync('public', { recursive: true });
 execFileSync(process.execPath, ['scripts/build-icons.cjs'], { stdio: 'inherit' });
 execFileSync(process.execPath, ['node_modules/tailwindcss/lib/cli.js', '-i', 'assets/input.css', '-o', 'assets/tailwind.css', '--minify'], { stdio: 'inherit' });
 fs.mkdirSync('dist/assets', { recursive: true });
-for (const name of ['server.js','backend.js']) fs.copyFileSync(name, path.join('dist', name));
+for (const name of ['server.js','backend.js','robots.txt','sitemap.xml','sw.js']) if (fs.existsSync(name)) { fs.copyFileSync(name, path.join('dist', name)); fs.copyFileSync(name, path.join('public', name)); }
 for(const dir of ['website','admin','accounts','lib'])fs.cpSync(dir,path.join('dist',dir),{recursive:true});
-for (const name of ['tailwind.css', 'lucide.js', 'dss-mark.svg']) fs.copyFileSync(path.join('assets', name), path.join('dist/assets', name));
+for (const name of ['tailwind.css', 'lucide.js', 'dss-mark.svg', 'dss-og.svg', 'manifest.webmanifest']) if (fs.existsSync(path.join('assets', name))) fs.copyFileSync(path.join('assets', name), path.join('dist/assets', name));
 fs.cpSync('uploads', 'dist/uploads', { recursive: true });
 fs.writeFileSync('dist/package.json', JSON.stringify({ name: 'dss-website', private: true, scripts: { start: 'node server.js' }, dependencies: JSON.parse(fs.readFileSync('package.json')).dependencies }, null, 2));
 console.log('Built dist. Run it with node dist/server.js; a Node server is required.');

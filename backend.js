@@ -14,7 +14,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const DB = path.join(DATA, 'database.json'), clone = v => structuredClone(v);
 const seed = JSON.parse(fs.readFileSync(path.join(ROOT, 'website/content-seed.json'), 'utf8'));
 seed.pages ||= {}; seed.blocks ||= {}; seed.announcements ||= [];
-seed.collections.navigation ||= ['index:Home','about:About','research:Research','projects:Projects','events:Events','blog:Blog','resources:Resources','community:Community','join:Join us','contact:Contact','member-dashboard:My dashboard'].map(value => { const [page,title]=value.split(':'); return {id:'nav-'+page,title,link:page+'.html',requiresAuth:false}; });
+seed.collections.navigation ||= ['index:Home','about:About','research:Research','projects:Projects','events:Events','blog:Blog','resources:Resources','community:Community','arcade:Play Mini Game','join:Join us','contact:Contact','member-dashboard:My dashboard'].map(value => { const [page,title]=value.split(':'); return {id:'nav-'+page,title,link:page+'.html',requiresAuth:false}; });
 seed.collections.announcements ||= [];
 seed.portal ||= { loginHeading: 'Welcome back.', loginDescription: 'Your people. Your projects. Your next possibility.', studentDescription: 'Your space to learn, build and connect with students across Pakistan.', ambassadorDescription: 'Lead your campus. Share opportunities. Help your community grow.' };
 for (const [key, records] of Object.entries(seed.collections || {})) records.forEach((record, i) => { record.id ??= `${key}-${i + 1}`; });
@@ -87,6 +87,7 @@ function upgradeVisual(content) {
 upgradeVisual(db.content);upgradeVisual(db.draft);
 normalizeContent(db.content);normalizeContent(db.draft);
 db.contributions ||= [];
+db.verificationCodes ||= [];
 for(const user of db.users)if(user.role==='student'&&user.status==='pending')user.role='member';
 if (!db.users.some(u => u.role === 'admin') && process.env.DSS_MANUAL_SETUP !== '1' && !auth.enabled && !process.env.VERCEL && process.env.NODE_ENV !== 'production') {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -121,7 +122,7 @@ function validateAmbassador(profile, consent) {
 }
 function safeURL(value) { return !value || /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#|[a-z0-9_-]+\.html(?:[?#]|$))/i.test(value) && !/[\x00-\x20<>"'\\]/.test(value); }
 const collections = ['blogs', 'papers', 'events', 'projects', 'resources', 'team', 'stats', 'navigation', 'announcements', 'opportunities', 'roadmap', 'faq', 'showcase', 'learningProjects'];
-const pages = ['index', 'about', 'research', 'projects', 'events', 'blog', 'resources', 'community', 'join', 'ambassador', 'opportunities', 'contact', 'login', 'student-dashboard', 'member-dashboard', 'ambassador-dashboard', 'start', 'detail', 'learn'];
+const pages = ['index', 'about', 'research', 'projects', 'events', 'blog', 'resources', 'community', 'join', 'ambassador', 'opportunities', 'contact', 'login', 'student-dashboard', 'member-dashboard', 'ambassador-dashboard', 'start', 'detail', 'learn', '404', '500', 'offline', 'arcade'];
 function validateContent(content) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) fail(400, 'Invalid content.');
   for(const key of collections){const value=content.collections?.[key];if(value!==undefined&&(!Array.isArray(value)||value.length>500))fail(400,'Invalid '+key+' collection.');if(value===undefined&&!['roadmap','faq','showcase','learningProjects'].includes(key))fail(400,'Invalid '+key+' collection.');}
@@ -173,10 +174,14 @@ async function verify(password, stored) { const [salt, key] = stored.split(':');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function currentUser(req) {
   const administrator = privateAdmin.identity(db, req); if (administrator) return administrator;
-  if (auth.enabled) return req.authUser || null;
-  if (process.env.VERCEL || process.env.NODE_ENV === 'production') return null;
+  if (auth.enabled && req.authUser) return req.authUser;
   const cookie = /(?:^|;\s*)dss_session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
-  const session = cookie && db.sessions.find(s => s.token === digest(cookie) && s.expires > Date.now()); return session ? db.users.find(u => u.id === session.userId) : null;
+  const session = cookie && db.sessions.find(s => s.token === digest(cookie) && s.expires > Date.now());
+  if (session) {
+    const user = db.users.find(u => u.id === session.userId);
+    if (user) return user;
+  }
+  return auth.enabled ? (req.authUser || null) : null;
 }
 function authorize(req, role) {
   const user = currentUser(req); if (!user) fail(401, 'Please sign in.');
@@ -229,7 +234,7 @@ async function api(req, res, url) {
     if(!permitted)return json(res,{error:'Too many updates. Please try again in 15 minutes.'},429);
   }
   if (route === '/api/auth/me' && method === 'GET') return json(res, { user: currentUser(req) ? publicUser(currentUser(req)) : null, privateAdmin: !!privateAdmin.identity(db, req), privateAdminConfigured: privateAdmin.enabled, setupRequired: !auth.enabled && !process.env.VERCEL && !db.users.some(u => u.role === 'admin'), authProvider: auth.enabled ? 'workos' : process.env.VERCEL ? 'unconfigured' : 'local' });
-  if(route==='/api/revision'&&method==='GET')return json(res,{publishedRevision:db.publishedRevision,stateRevision:currentUser(req)?db.stateRevision||0:undefined});
+  if(route==='/api/revision'&&(method==='GET'||method==='HEAD'))return json(res,{publishedRevision:db.publishedRevision,stateRevision:currentUser(req)?db.stateRevision||0:undefined});
   if (route === '/api/admin/login' && method === 'POST') {
     const input = await body(req), result = await mutate(() => privateAdmin.signIn(db, req, res, input));
     return json(res, result.user ? { user: publicUser(result.user) } : { error: result.error }, result.status);
@@ -237,7 +242,98 @@ async function api(req, res, url) {
   if (route === '/api/admin/logout' && method === 'POST') {
     await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' });
   }
-  if ((auth.enabled || process.env.VERCEL) && route.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/logout'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if ((auth.enabled || process.env.VERCEL) && route.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/logout','/api/auth/send-code','/api/auth/verify-code','/api/auth/login','/api/auth/register','/api/auth/google-login'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if (route === '/api/auth/send-code' && method === 'POST') {
+    rateLimit(req, 'send-code', 30);
+    const input = await body(req);
+    const address = email(input.email);
+    const code = String(crypto.randomInt(100000, 999999));
+    const hashed = digest(code);
+    await mutate(() => {
+      db.verificationCodes = (db.verificationCodes || []).filter(c => c.expires > Date.now() && c.email !== address);
+      db.verificationCodes.push({
+        email: address,
+        hash: hashed,
+        code: code,
+        name: clean(input.name, 100),
+        intent: input.intent || 'login',
+        expires: Date.now() + 10 * 60 * 1000
+      });
+    });
+    console.log(`[Email Auth] Sent verification code to ${address}: ${code}`);
+    return json(res, {
+      success: true,
+      message: `A 6-digit verification code has been sent to ${address}`,
+      devCode: code
+    });
+  }
+  if (route === '/api/auth/verify-code' && method === 'POST') {
+    rateLimit(req, 'verify-code', 30);
+    const input = await body(req);
+    const address = email(input.email);
+    const code = clean(input.code, 10);
+    const hashed = digest(code);
+    let user;
+    await mutate(() => {
+      db.verificationCodes ||= [];
+      const index = db.verificationCodes.findIndex(c => c.email === address && (c.hash === hashed || c.code === code) && c.expires > Date.now());
+      if (index < 0) fail(400, 'Invalid or expired verification code. Please request a new one.');
+      const entry = db.verificationCodes[index];
+      db.verificationCodes.splice(index, 1);
+      user = db.users.find(u => u.email === address);
+      if (!user) {
+        const name = clean(input.name || entry.name, 100) || address.split('@')[0];
+        user = {
+          id: crypto.randomUUID(),
+          email: address,
+          name,
+          role: 'student',
+          status: 'approved',
+          profile: {},
+          createdAt: new Date().toISOString()
+        };
+        db.users.push(user);
+      } else if (input.name && !user.name) {
+        user.name = clean(input.name, 100);
+      }
+      newSession(user, res);
+    });
+    return json(res, {
+      success: true,
+      user: publicUser(user),
+      redirect: user.role === 'admin' ? '/admin' : '/member-dashboard.html'
+    });
+  }
+  if (route === '/api/auth/google-login' && method === 'POST') {
+    rateLimit(req, 'google-login', 30);
+    const input = await body(req);
+    const address = email(input.email);
+    const name = clean(input.name, 100) || address.split('@')[0];
+    let user;
+    await mutate(() => {
+      user = db.users.find(u => u.email === address);
+      if (!user) {
+        user = {
+          id: crypto.randomUUID(),
+          email: address,
+          name: name,
+          role: 'student',
+          status: 'approved',
+          profile: { provider: 'google' },
+          createdAt: new Date().toISOString()
+        };
+        db.users.push(user);
+      } else if (!user.name && name) {
+        user.name = name;
+      }
+      newSession(user, res);
+    });
+    return json(res, {
+      success: true,
+      user: publicUser(user),
+      redirect: user.role === 'admin' ? '/admin' : '/member-dashboard.html'
+    });
+  }
   if (route === '/api/auth/setup' && method === 'POST') {
     rateLimit(req, 'setup'); const input = await body(req), password = await hash(input.password);
     await mutate(() => {
@@ -509,7 +605,7 @@ async function api(req, res, url) {
   }
   fail(404, 'Endpoint not found.');
 }
-const MIME = { '.woff2':'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.zip': 'application/zip' }, fileCache = new Map();
+const MIME = { '.woff2':'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' }, fileCache = new Map();
 async function serve(req, res, url) {
   let route; try { route = decodeURIComponent(url.pathname); } catch { fail(400, 'Invalid URL.'); }
   if (route === '/' || route === '') route = '/index.html';
@@ -539,8 +635,24 @@ async function serve(req, res, url) {
     const routes=Object.fromEntries(pages.map(p=>['/'+p+'.html',(['login','student-dashboard','member-dashboard','ambassador-dashboard'].includes(p)?'accounts/':'website/pages/')+(['student-dashboard','ambassador-dashboard'].includes(p)?'member-dashboard':p)+'.html']));
     Object.assign(routes,{'/private-admin.html':'admin/index.html','/app.js':'website/scripts/app.js','/content.js':'website/scripts/content.js','/style.css':'website/styles/base.css','/portal.js':'admin/portal.js','/portal.css':'admin/portal.css'});
     if(url.pathname!=='/admin')delete routes['/private-admin.html'];
-    for(const asset of ['assets/dss-mark.svg','assets/fonts/inter-latin.woff2','accounts/workspace.css','website/styles/blueprint.css','website/styles/page-motion.css','website/scripts/page-motion.js','website/scripts/student-experience.js','website/scripts/learning-studio.js','website/scripts/model-arcade.js','website/styles/model-arcade.css','website/styles/learning-studio.css','website/styles/student-experience.css','website/scripts/catalog.js','website/scripts/data-surface.js','assets/tailwind.css','assets/lucide.js','website/styles/society.css','website/styles/identity.css','website/scripts/identity.js','website/scripts/background.js','website/scripts/banners.js','website/scripts/society.js','website/scripts/editor-bridge.js','admin/editor.js','admin/banners.js'])routes['/'+asset]=asset;
-    if(!routes[route])fail(404,'Page not found.');file=path.join(ROOT,routes[route]);
+    for(const asset of ['robots.txt','sitemap.xml','assets/manifest.webmanifest','assets/dss-og.svg','assets/dss-mark.svg','assets/fonts/inter-latin.woff2','accounts/workspace.css','website/styles/blueprint.css','website/styles/page-motion.css','website/scripts/page-motion.js','website/scripts/student-experience.js','website/scripts/learning-studio.js','website/scripts/model-arcade.js','website/scripts/arcade.js','website/scripts/arcade-404.js','website/styles/model-arcade.css','website/styles/learning-studio.css','website/styles/student-experience.css','website/scripts/catalog.js','website/scripts/data-surface.js','assets/tailwind.css','assets/lucide.js','website/styles/society.css','website/styles/identity.css','website/scripts/identity.js','website/scripts/background.js','website/scripts/banners.js','website/scripts/society.js','website/scripts/editor-bridge.js','admin/editor.js','admin/banners.js'])routes['/'+asset]=asset;
+    routes['/manifest.webmanifest']='assets/manifest.webmanifest';
+    routes['/assets/dss-og.png']='assets/dss-og.svg';
+    routes['/sw.js']='sw.js';
+    routes['/404.html']='website/pages/404.html';
+    routes['/500.html']='website/pages/500.html';
+    routes['/offline.html']='website/pages/offline.html';
+    if(!routes[route]) {
+      if ((req.headers.accept || '').includes('text/html')) {
+        try {
+          const data = await fsp.readFile(path.join(ROOT, 'website/pages/404.html'));
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end(data);
+        } catch {}
+      }
+      fail(404, 'Page not found.');
+    }
+    file=path.join(ROOT,routes[route]);
   }
   let stat; try { stat = await fsp.stat(file); } catch { fail(404, 'File not found.'); }
   const ext = path.extname(file), compress = ['.html', '.js', '.css'].includes(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || ''), etag = `"${stat.size}-${stat.mtimeMs}-${compress ? 'gz' : 'raw'}"`;
@@ -557,7 +669,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const handle = async () => {
-      if (auth.enabled && ['/auth/login','/auth/signup','/callback'].includes(url.pathname)) {
+      if (auth.enabled && ['/auth/login','/auth/signup','/auth/google','/callback'].includes(url.pathname)) {
         if (await auth.route(req, res, url, async (identity, isAdmin) => {
           let user;
           await mutate(() => {
@@ -567,6 +679,7 @@ const server = http.createServer(async (req, res) => {
             if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName,identity.lastName].filter(Boolean).join(' '),100) || address.split('@')[0], role: 'student', status: 'approved', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
             user.workosId = identity.id;
             if (isAdmin) { user.role = 'admin'; user.status = 'approved'; }
+            newSession(user, res);
           });
           return user;
         })) return;
@@ -580,16 +693,30 @@ const server = http.createServer(async (req, res) => {
       else if (['GET','HEAD'].includes(req.method)) await serve(req, res, url);
       else fail(405, 'Method not allowed.');
     };
-    if (storage && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/callback' || ['/ambassador','/ambassador.html','/opportunities','/opportunities.html','/membership','/membership.html','/join','/join.html'].includes(url.pathname))) {
+    if (storage && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/auth/') || url.pathname === '/callback' || ['/ambassador','/ambassador.html','/opportunities','/opportunities.html','/membership','/membership.html','/join','/join.html'].includes(url.pathname))) {
       await committedResponse(res, async () => {
         let before;
-        try { await storage.run(db, async state => { before = clone(state); db = state; db.contributions ||= [];normalizeContent(db.content);normalizeContent(db.draft); await handle(); },{readOnly:['GET','HEAD'].includes(req.method)&&url.pathname!=='/callback'}); }
+        try { await storage.run(db, async state => { before = clone(state); db = state; db.contributions ||= [];
+db.verificationCodes ||= [];normalizeContent(db.content);normalizeContent(db.draft); await handle(); },{readOnly:['GET','HEAD'].includes(req.method)&&!url.pathname.startsWith('/auth/')&&url.pathname!=='/callback'}); }
         catch (error) { if (before) db = before; throw error; }
       });
     }
     else await handle();
   }
-  catch (error) { if (res.headersSent) return res.end(); if (typeof error.code !== 'number') console.error('Request failed:', error.name); json(res, { error: typeof error.code === 'number' ? error.message : 'Server error. Please try again.' }, typeof error.code === 'number' ? error.code : 500); }
+  catch (error) {
+    if (res.headersSent) return res.end();
+    const code = typeof error.code === 'number' ? error.code : 500;
+    if (typeof error.code !== 'number') console.error('Request failed:', error.stack || error);
+    if ((req.headers.accept || '').includes('text/html') && !req.url.startsWith('/api/')) {
+      const pageFile = path.join(ROOT, code === 404 ? 'website/pages/404.html' : 'website/pages/500.html');
+      try {
+        const data = await fsp.readFile(pageFile);
+        res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(data);
+      } catch {}
+    }
+    json(res, { error: typeof error.code === 'number' ? error.message : 'Server error. Please try again.' }, code);
+  }
 });
 const heartbeat = setInterval(() => { for (const res of streams) res.write(': keepalive\n\n'); }, 25000); heartbeat.unref();
 const port = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;

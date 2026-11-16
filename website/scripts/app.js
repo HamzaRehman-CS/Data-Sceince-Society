@@ -42,7 +42,14 @@ window.toggleHamburgerMenu = () => {
   let menu = document.getElementById('site-menu');
   if (!menu) {
     menu = document.createElement('dialog'); menu.id = 'site-menu';
-    menu.innerHTML = `<div class="menu-head"><a class="soc-brand" href="index.html" style="gap:10px; text-decoration:none"><div class="brand-symbol" style="width:40px; color:var(--blue)"><svg viewBox="-3 0 78 44" fill="none" aria-hidden="true"><path d="M35.8 22C28.5 11 22.5 7 16 7A15 15 0 0 0 16 37c6.5 0 12.5-4 19.8-15ZM36.2 22C43.5 11 49.5 7 56 7a15 15 0 0 1 0 30c-6.5 0-12.5-4-19.8-15Z" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:15px; font-weight:700; line-height:1.15; color:var(--soc-ink)">Data Science<br>Community</span></a><button aria-label="Close navigation">×</button></div><nav>` + (DSS.content?.collections.navigation || []).filter(item => !isAdminLink(item.link)&&applicationLinkAllowed(item.link)&&(!item.requiresAuth || window.DSS?.user)).map(item => `<a href="${esc(item.link)}">${esc(item.title)}</a>`).join('') + '</nav>';
+    let navItems = (DSS.content?.collections.navigation || []).filter(item => !isAdminLink(item.link)&&applicationLinkAllowed(item.link)&&(!item.requiresAuth || window.DSS?.user));
+    if (!navItems.some(i => i.link === 'arcade.html')) {
+      const commIdx = navItems.findIndex(i => i.link === 'community.html');
+      const gameItem = { title: 'Play Mini Game', link: 'arcade.html' };
+      if (commIdx >= 0) navItems.splice(commIdx + 1, 0, gameItem);
+      else navItems.push(gameItem);
+    }
+    menu.innerHTML = `<div class="menu-head"><a class="soc-brand" href="index.html" style="gap:10px; text-decoration:none"><div class="brand-symbol" style="width:40px; color:var(--blue)"><svg viewBox="-3 0 78 44" fill="none" aria-hidden="true"><path d="M35.8 22C28.5 11 22.5 7 16 7A15 15 0 0 0 16 37c6.5 0 12.5-4 19.8-15ZM36.2 22C43.5 11 49.5 7 56 7a15 15 0 0 1 0 30c-6.5 0-12.5-4-19.8-15Z" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:15px; font-weight:700; line-height:1.15; color:var(--soc-ink)">Data Science<br>Community</span></a><button aria-label="Close navigation">×</button></div><nav>` + navItems.map(item => `<a href="${esc(item.link)}">${esc(item.title)}</a>`).join('') + '</nav>';
     menu.setAttribute('aria-label','Society navigation');
     if (DSS.content?.siteSettings?.logoImage) { const image = new Image(); image.src=DSS.content.siteSettings.logoImage; image.alt=''; image.className='custom-brand-logo'; image.width=52; image.height=40; menu.querySelector('.brand-symbol').replaceWith(image); }
     if (DSS.content?.siteSettings?.siteTitle) menu.querySelector('.soc-brand > span').textContent=DSS.content.siteSettings.siteTitle;
@@ -98,3 +105,6 @@ window.handleJoinSubmission = async event => {
   }catch(error){const feedback=form.querySelector('#join-feedback');if(feedback)feedback.textContent=error.message;else showAdminToast(error.message,'error');}
   finally{button.disabled=false;}
 };
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}

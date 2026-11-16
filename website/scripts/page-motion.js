@@ -9,23 +9,13 @@
   const revealed = new WeakSet(), observed = new WeakSet(), animations = new Set();
   const allowed = () => !paused && !reduced.matches && !editing && !body.classList.contains('animation-disabled');
   function sync() {
-    if(!document.querySelector('[data-page-motion-toggle]')){
-      const button=document.createElement('button');button.type='button';button.className='footer-motion-control';button.dataset.pageMotionToggle='';button.innerHTML='<span>Stop Animation</span>';
-      (document.querySelector('.footer-country')||document.querySelector('.auth-card')||document.querySelector('.member-main')||document.querySelector('.workspace .main')||document.getElementById('app')||body).append(button);
-    }
+    document.querySelectorAll('[data-page-motion-toggle], .footer-motion-control, .page-motion-toggle').forEach(el => el.remove());
     body.classList.add('page-motion-ready');
     body.classList.toggle('page-motion-paused', !allowed());
     body.classList.toggle('page-motion-sleep', document.hidden);
     document.querySelectorAll('[data-page-art]').forEach(el => {
       el.dataset.motionRunning = String(!el.classList.contains('motion-offscreen') && allowed() && !document.hidden);
     });
-    for (const button of document.querySelectorAll('[data-page-motion-toggle]')) {
-      button.hidden = false;
-      button.disabled = reduced.matches || body.classList.contains('animation-disabled');
-      button.setAttribute('aria-pressed', String(paused));
-      button.setAttribute('aria-label', reduced.matches ? 'Motion reduced by your device settings' : paused ? 'Resume Animation' : 'Stop Animation');
-      button.querySelector('span').textContent = reduced.matches ? 'Reduced motion' : paused ? 'Resume Animation' : 'Stop Animation';
-    }
     if (!allowed() || document.hidden) for (const animation of animations) animation.finish();
     document.dispatchEvent(new CustomEvent('dss:motionchange', { detail: { paused } }));
   }
