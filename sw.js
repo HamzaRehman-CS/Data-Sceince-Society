@@ -24,6 +24,8 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
+    const pathname = new URL(event.request.url).pathname;
+    if (pathname.startsWith('/auth/') || pathname === '/callback' || pathname.startsWith('/admin') || pathname.startsWith('/api/')) return;
     event.respondWith(
       fetch(event.request).catch(async () => {
         const cache = await caches.open(CACHE_NAME);

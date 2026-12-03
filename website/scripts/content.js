@@ -10,7 +10,7 @@
   document.querySelectorAll('[data-cms-id]').forEach(el => original.set(el.dataset.cmsId, { text: el.innerHTML, hidden: el.hidden, href: el.getAttribute('href'), src: el.getAttribute('src'), alt: el.getAttribute('alt') }));
   window.applySiteContent = content => {
     DSS.content = content;
-    document.getElementById('site-menu')?.remove();
+    if (window.refreshHamburgerMenu) window.refreshHamburgerMenu(); else { const m = document.getElementById('site-menu'); if (m && !m.open) m.remove(); }
     if(brandHome)brandHome.innerHTML=brandMarkup;
     brandCopies.forEach(([el,markup])=>el.innerHTML=markup);
     for (const [id, initial] of original) {
@@ -72,18 +72,18 @@
     loading = (async () => { const content = await api('/api/content'); if (revision !== content._revision) { revision = content._revision; applySiteContent(content); } })();
     try { await loading; } catch (error) { showAdminToast('Live content is unavailable. Reload to try again.', 'error'); } finally { loading = null; }
   }
-  async function refreshAccount(){const account=await api('/api/auth/me');const changed=JSON.stringify([DSS.user?.id,DSS.user?.role,DSS.user?.status])!==JSON.stringify([account.user?.id,account.user?.role,account.user?.status]);DSS.user=account.user;DSS.authProvider=account.authProvider;if(changed)revision=undefined;}
+  async function refreshAccount(){const account=await api('/api/auth/me');const changed=JSON.stringify([DSS.user?.id,DSS.user?.role,DSS.user?.status])!==JSON.stringify([account.user?.id,account.user?.role,account.user?.status]);DSS.user=account.user;DSS.authProvider=account.authProvider;if(account.stateRevision!==undefined)stateRevision=account.stateRevision;if(changed)revision=undefined;}
   async function poll(){
     clearTimeout(pollTimer);if(polling)return;
     if(!document.hidden&&!new URLSearchParams(location.search).has('edit')){
       polling=true;try{const version=await api('/api/revision');if(stateRevision!==version.stateRevision){stateRevision=version.stateRevision;await refreshAccount();revision=undefined;document.dispatchEvent(new CustomEvent('dss:statechange'));}if(version.publishedRevision!==revision)await sync();}catch{}finally{polling=false;}
     }
-    pollTimer=setTimeout(poll,500);
+    pollTimer=setTimeout(poll,1000);
   }
   document.addEventListener('visibilitychange',async()=>{if(!document.hidden){try{await refreshAccount();revision=undefined;await sync();}catch{}poll();}});
   window.addEventListener('focus',()=>poll());
   window.addEventListener('pagehide',()=>clearTimeout(pollTimer));
   window.addEventListener('pageshow',event=>{if(event.persisted){revision=undefined;poll();}});
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('dss-live-content'):null;channel?.addEventListener('message',()=>poll());
-  (async()=>{try{await refreshAccount();await sync();poll();}catch(error){showAdminToast(error.message,'error');}})();
+  (async()=>{try{const [account,content]=await Promise.all([api('/api/auth/me'),api('/api/content')]);DSS.user=account.user;DSS.authProvider=account.authProvider;stateRevision=account.stateRevision;revision=content._revision;applySiteContent(content);pollTimer=setTimeout(poll,1000);}catch(error){showAdminToast(error.message,'error');}})();
 })();

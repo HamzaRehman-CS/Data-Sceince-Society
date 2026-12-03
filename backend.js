@@ -101,11 +101,59 @@ if (!db.users.some(u => u.role === 'admin') && !auth.enabled && !process.env.VER
   fs.writeFileSync(tokenFile, setupToken, { mode: 0o600 });
 }
 let queue = Promise.resolve();
+let storageSynced = false, storageCheckedAt = 0, storageTx = '', lastCommitTx = '', storageSyncPromise = null, mutateEpoch = 0;
+function prepareLoadedState() {
+  db.contributions ||= [];
+  db.verificationCodes ||= [];
+  normalizeContent(db.content);
+  normalizeContent(db.draft);
+}
+async function syncFromStorage(maxAgeMs = 1500) {
+  if (!storage || process.env.VERCEL) return;
+  if (storageSynced && Date.now() - storageCheckedAt < maxAgeMs) return;
+  if (storageSyncPromise) return storageSyncPromise;
+  const startEpoch = mutateEpoch;
+  storageSyncPromise = (async () => {
+    try {
+      if (!storageSynced || typeof storage.probe !== 'function') {
+        const loaded = typeof storage.load === 'function' ? await storage.load(db) : null;
+        if (loaded?.data && mutateEpoch === startEpoch) {
+          db = loaded.data;
+          prepareLoadedState();
+          storageTx = loaded.tx || '';
+          storageSynced = true;
+          storageCheckedAt = Date.now();
+          return;
+        }
+      }
+      const p = await storage.probe(db);
+      if (mutateEpoch !== startEpoch) return;
+      if (!p || p.tx !== storageTx || p.state !== (db.stateRevision || 0) || p.pub !== db.publishedRevision) {
+        const prevPub = db.publishedRevision;
+        const loaded = typeof storage.load === 'function' ? await storage.load(db) : null;
+        if (loaded?.data && mutateEpoch === startEpoch) {
+          db = loaded.data;
+          prepareLoadedState();
+          storageTx = loaded.tx || '';
+          if (db.publishedRevision !== prevPub) broadcast();
+        }
+      }
+      if (mutateEpoch === startEpoch) {
+        storageSynced = true;
+        storageCheckedAt = Date.now();
+      }
+    } finally {
+      storageSyncPromise = null;
+    }
+  })();
+  return storageSyncPromise;
+}
 function mutate(fn) {
   const run = queue.then(async () => {
+    mutateEpoch++;
     const before = clone(db);
-    try { const value = await fn(); db.stateRevision=(db.stateRevision||0)+1; if (process.env.VERCEL && !storage) fail(503, 'Persistent database is not configured.'); if (storage) await storage.save(db); else { await fsp.writeFile(DB + '.tmp', JSON.stringify(db, null, 2), { mode: 0o600 }); await fsp.rename(DB + '.tmp', DB); } return value; }
-    catch (error) { db = before; throw error; }
+    try { const value = await fn(); db.stateRevision=(db.stateRevision||0)+1; if (process.env.VERCEL && !storage) fail(503, 'Persistent database is not configured.'); if (storage) { const tx = await storage.save(db); if (tx) { lastCommitTx = tx; storageTx = tx; } storageSynced = true; storageCheckedAt = Date.now(); } else { await fsp.writeFile(DB + '.tmp', JSON.stringify(db, null, 2), { mode: 0o600 }); await fsp.rename(DB + '.tmp', DB); } mutateEpoch++; return value; }
+    catch (error) { db = before; mutateEpoch++; throw error; }
   }); queue = run.catch(() => {}); return run;
 }
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
@@ -174,14 +222,14 @@ async function verify(password, stored) { const [salt, key] = stored.split(':');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function currentUser(req) {
   const administrator = privateAdmin.identity(db, req); if (administrator) return administrator;
-  if (auth.enabled && req.authUser) return req.authUser;
+  if (auth.enabled) return req.authUser || null;
   const cookie = /(?:^|;\s*)dss_session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
   const session = cookie && db.sessions.find(s => s.token === digest(cookie) && s.expires > Date.now());
   if (session) {
     const user = db.users.find(u => u.id === session.userId);
     if (user) return user;
   }
-  return auth.enabled ? (req.authUser || null) : null;
+  return null;
 }
 function authorize(req, role) {
   const user = currentUser(req); if (!user) fail(401, 'Please sign in.');
@@ -233,7 +281,7 @@ async function api(req, res, url) {
     const permitted=await mutate(()=>{const now=Date.now();db.memberLimits=(db.memberLimits||[]).filter(x=>x.until>now);let entry=db.memberLimits.find(x=>x.userId===user.id);if(!entry){entry={userId:user.id,count:0,until:now+900000};db.memberLimits.push(entry);}if(entry.count>=60)return false;entry.count++;return true;});
     if(!permitted)return json(res,{error:'Too many updates. Please try again in 15 minutes.'},429);
   }
-  if (route === '/api/auth/me' && method === 'GET') return json(res, { user: currentUser(req) ? publicUser(currentUser(req)) : null, privateAdmin: !!privateAdmin.identity(db, req), privateAdminConfigured: privateAdmin.enabled, setupRequired: !auth.enabled && !process.env.VERCEL && !db.users.some(u => u.role === 'admin'), authProvider: auth.enabled ? 'workos' : process.env.VERCEL ? 'unconfigured' : 'local' });
+  if (route === '/api/auth/me' && method === 'GET') { const user = currentUser(req); return json(res, { user: user ? publicUser(user) : null, stateRevision: user ? (db.stateRevision || 0) : undefined, privateAdmin: !!privateAdmin.identity(db, req), privateAdminConfigured: privateAdmin.enabled, setupRequired: !auth.enabled && !process.env.VERCEL && !db.users.some(u => u.role === 'admin'), authProvider: auth.enabled ? 'workos' : process.env.VERCEL ? 'unconfigured' : 'local' }); }
   if(route==='/api/revision'&&(method==='GET'||method==='HEAD'))return json(res,{publishedRevision:db.publishedRevision,stateRevision:currentUser(req)?db.stateRevision||0:undefined});
   if (route === '/api/admin/login' && method === 'POST') {
     const input = await body(req), result = await mutate(() => privateAdmin.signIn(db, req, res, input));
@@ -242,98 +290,7 @@ async function api(req, res, url) {
   if (route === '/api/admin/logout' && method === 'POST') {
     await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' });
   }
-  if ((auth.enabled || process.env.VERCEL) && route.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/logout','/api/auth/send-code','/api/auth/verify-code','/api/auth/login','/api/auth/register','/api/auth/google-login'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
-  if (route === '/api/auth/send-code' && method === 'POST') {
-    rateLimit(req, 'send-code', 30);
-    const input = await body(req);
-    const address = email(input.email);
-    const code = String(crypto.randomInt(100000, 999999));
-    const hashed = digest(code);
-    await mutate(() => {
-      db.verificationCodes = (db.verificationCodes || []).filter(c => c.expires > Date.now() && c.email !== address);
-      db.verificationCodes.push({
-        email: address,
-        hash: hashed,
-        code: code,
-        name: clean(input.name, 100),
-        intent: input.intent || 'login',
-        expires: Date.now() + 10 * 60 * 1000
-      });
-    });
-    console.log(`[Email Auth] Sent verification code to ${address}: ${code}`);
-    return json(res, {
-      success: true,
-      message: `A 6-digit verification code has been sent to ${address}`,
-      devCode: code
-    });
-  }
-  if (route === '/api/auth/verify-code' && method === 'POST') {
-    rateLimit(req, 'verify-code', 30);
-    const input = await body(req);
-    const address = email(input.email);
-    const code = clean(input.code, 10);
-    const hashed = digest(code);
-    let user;
-    await mutate(() => {
-      db.verificationCodes ||= [];
-      const index = db.verificationCodes.findIndex(c => c.email === address && (c.hash === hashed || c.code === code) && c.expires > Date.now());
-      if (index < 0) fail(400, 'Invalid or expired verification code. Please request a new one.');
-      const entry = db.verificationCodes[index];
-      db.verificationCodes.splice(index, 1);
-      user = db.users.find(u => u.email === address);
-      if (!user) {
-        const name = clean(input.name || entry.name, 100) || address.split('@')[0];
-        user = {
-          id: crypto.randomUUID(),
-          email: address,
-          name,
-          role: 'student',
-          status: 'approved',
-          profile: {},
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(user);
-      } else if (input.name && !user.name) {
-        user.name = clean(input.name, 100);
-      }
-      newSession(user, res);
-    });
-    return json(res, {
-      success: true,
-      user: publicUser(user),
-      redirect: user.role === 'admin' ? '/admin' : '/member-dashboard.html'
-    });
-  }
-  if (route === '/api/auth/google-login' && method === 'POST') {
-    rateLimit(req, 'google-login', 30);
-    const input = await body(req);
-    const address = email(input.email);
-    const name = clean(input.name, 100) || address.split('@')[0];
-    let user;
-    await mutate(() => {
-      user = db.users.find(u => u.email === address);
-      if (!user) {
-        user = {
-          id: crypto.randomUUID(),
-          email: address,
-          name: name,
-          role: 'student',
-          status: 'approved',
-          profile: { provider: 'google' },
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(user);
-      } else if (!user.name && name) {
-        user.name = name;
-      }
-      newSession(user, res);
-    });
-    return json(res, {
-      success: true,
-      user: publicUser(user),
-      redirect: user.role === 'admin' ? '/admin' : '/member-dashboard.html'
-    });
-  }
+  if ((auth.enabled || process.env.VERCEL) && route.startsWith('/api/auth/') && !['/api/auth/me', '/api/auth/logout'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
   if (route === '/api/auth/setup' && method === 'POST') {
     rateLimit(req, 'setup'); const input = await body(req), password = await hash(input.password);
     await mutate(() => {
@@ -375,7 +332,7 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`data: ${db.publishedRevision}\n\n`); streams.add(res); req.on('close', () => streams.delete(res)); return;
   }
-  if (route === '/api/admin/content' && method === 'GET') { authorize(req, 'admin'); return json(res, { draft: db.draft, revision: db.revision, publishedRevision: db.publishedRevision, history: db.history.map(({ content, ...h }) => h) }); }
+  if (route === '/api/admin/content' && method === 'GET') { authorize(req, 'admin'); return json(res, { draft: db.draft, revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision || 0, history: db.history.map(({ content, ...h }) => h) }); }
   if (route === '/api/admin/live-settings' && method === 'PUT') {
     const user=authorize(req,'admin'), input=await body(req);
     await mutate(()=>{
@@ -386,18 +343,33 @@ async function api(req, res, url) {
       db.history.unshift({id:crypto.randomUUID(),date:new Date().toISOString(),actor:user.email,content:clone(db.content)});
       db.history=db.history.slice(0,20);db.content=content;db.draft=draft;db.revision++;db.publishedRevision++;
       audit(user,'Updated live portal and application settings');
-    });broadcast();return json(res,{revision:db.revision,publishedRevision:db.publishedRevision});
+    });broadcast();return json(res,{revision:db.revision,publishedRevision:db.publishedRevision,stateRevision:db.stateRevision});
   }
   if (route === '/api/admin/content' && method === 'PUT') {
     const user = authorize(req, 'admin'), input = await body(req); validateContent(input.content);
-    await mutate(() => { requireRevision(input.revision); db.draft = input.content; db.revision++; audit(user, 'Saved website draft'); }); return json(res, { revision: db.revision });
+    await mutate(() => {
+      requireRevision(input.revision);
+      db.draft = input.content;
+      db.revision++;
+      if (input.publish) {
+        db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.email, content: clone(db.content) });
+        db.history = db.history.slice(0, 20);
+        db.content = clone(db.draft);
+        db.publishedRevision++;
+        audit(user, 'Published website');
+      } else {
+        audit(user, 'Saved website draft');
+      }
+    });
+    if (input.publish) broadcast();
+    return json(res, { revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision });
   }
   if (route === '/api/admin/publish' && method === 'POST') {
     const user = authorize(req, 'admin'), input = await body(req);
     await mutate(() => {
       requireRevision(input.revision); validateContent(db.draft); db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.email, content: clone(db.content) }); db.history = db.history.slice(0, 20);
       db.content = clone(db.draft); db.publishedRevision++; audit(user, 'Published website');
-    }); broadcast(); return json(res, { success: true });
+    }); broadcast(); return json(res, { success: true, stateRevision: db.stateRevision });
   }
   if (route === '/api/admin/restore' && method === 'POST') {
     const user = authorize(req, 'admin'), input = await body(req);
@@ -451,7 +423,7 @@ async function api(req, res, url) {
     const user = authorize(req, 'admin'), input = await body(req);
     await mutate(() => { const inquiry = db.inquiries.find(i => i.id === input.id); if (!inquiry) fail(404, 'Inquiry not found.'); inquiry.status = input.status === 'resolved' ? 'resolved' : 'new'; audit(user, 'Updated inquiry status'); }); return json(res, { success: true });
   }
-  if (route === '/api/member' && method === 'GET') { const user = authorize(req); return json(res, { user: publicUser(user), registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions:db.contributions.filter(c=>c.userId===user.id), tasks:taskEligible(user)?(db.tasks||[]).filter(t=>t.assigneeId===user.id):[], coursework:(db.coursework||[]).filter(a=>a.userId===user.id).map(learningProjects.publicAssignment), learning:(db.learning||[]).filter(p=>p.userId===user.id), applicationDrafts:(db.applicationDrafts||[]).filter(p=>p.userId===user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
+  if (route === '/api/member' && method === 'GET') { const user = authorize(req); return json(res, { user: publicUser(user), stateRevision: db.stateRevision || 0, registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions:db.contributions.filter(c=>c.userId===user.id), tasks:taskEligible(user)?(db.tasks||[]).filter(t=>t.assigneeId===user.id):[], coursework:(db.coursework||[]).filter(a=>a.userId===user.id).map(learningProjects.publicAssignment), learning:(db.learning||[]).filter(p=>p.userId===user.id), applicationDrafts:(db.applicationDrafts||[]).filter(p=>p.userId===user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
   if(route==='/api/admin/tasks'&&['POST','PUT','DELETE'].includes(method)){
     const admin=authorize(req,'admin'),input=await body(req);
     await mutate(()=>{
@@ -679,7 +651,6 @@ const server = http.createServer(async (req, res) => {
             if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName,identity.lastName].filter(Boolean).join(' '),100) || address.split('@')[0], role: 'student', status: 'approved', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
             user.workosId = identity.id;
             if (isAdmin) { user.role = 'admin'; user.status = 'approved'; }
-            newSession(user, res);
           });
           return user;
         })) return;
@@ -693,13 +664,38 @@ const server = http.createServer(async (req, res) => {
       else if (['GET','HEAD'].includes(req.method)) await serve(req, res, url);
       else fail(405, 'Method not allowed.');
     };
-    if (storage && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/auth/') || url.pathname === '/callback' || ['/ambassador','/ambassador.html','/opportunities','/opportunities.html','/membership','/membership.html','/join','/join.html'].includes(url.pathname))) {
-      await committedResponse(res, async () => {
-        let before;
-        try { await storage.run(db, async state => { before = clone(state); db = state; db.contributions ||= [];
-db.verificationCodes ||= [];normalizeContent(db.content);normalizeContent(db.draft); await handle(); },{readOnly:['GET','HEAD'].includes(req.method)&&!url.pathname.startsWith('/auth/')&&url.pathname!=='/callback'}); }
-        catch (error) { if (before) db = before; throw error; }
-      });
+    const isAuthStart = ['/auth/login', '/auth/signup', '/auth/google'].includes(url.pathname);
+    const needsStorage = storage && !isAuthStart && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/callback' || ['/ambassador','/ambassador.html','/opportunities','/opportunities.html','/membership','/membership.html','/join','/join.html'].includes(url.pathname));
+    if (needsStorage) {
+      const readOnly = ['GET', 'HEAD'].includes(req.method) && url.pathname !== '/callback';
+      if (!process.env.VERCEL && readOnly && typeof storage.probe === 'function') {
+        if (url.pathname === '/api/revision') {
+          if (!storageSynced) await syncFromStorage(0);
+          else if (Date.now() - storageCheckedAt > 1500) void syncFromStorage(1500).catch(() => {});
+          await handle();
+        } else {
+          const maxAge = (url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/member') || url.pathname.startsWith('/uploads/')) ? 800 : 2000;
+          await syncFromStorage(maxAge);
+          await committedResponse(res, async () => {
+            if (url.pathname.startsWith('/uploads/')) {
+              await storage.run(db, async state => { db = state; prepareLoadedState(); await handle(); }, { readOnly: true });
+            } else {
+              await handle();
+            }
+          });
+        }
+      } else {
+        await committedResponse(res, async () => {
+          let before;
+          lastCommitTx = '';
+          try {
+            await storage.run(db, async state => { before = clone(state); db = state; prepareLoadedState(); await handle(); }, { readOnly });
+            storageSynced = true;
+            storageCheckedAt = Date.now();
+            if (lastCommitTx) storageTx = lastCommitTx;
+          } catch (error) { if (before) db = before; throw error; }
+        });
+      }
     }
     else await handle();
   }
@@ -721,4 +717,8 @@ db.verificationCodes ||= [];normalizeContent(db.content);normalizeContent(db.dra
 const heartbeat = setInterval(() => { for (const res of streams) res.write(': keepalive\n\n'); }, 25000); heartbeat.unref();
 const port = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;
 module.exports = server.listeners('request')[0];
-if (!process.env.VERCEL) server.listen(port, process.env.HOST || '127.0.0.1', () => { console.log(`DSS website: http://localhost:${server.address().port}`); if (setupToken) console.log(`Create your administrator account: http://localhost:${server.address().port}/login.html?setup=${setupToken}`); });
+if (!process.env.VERCEL) server.listen(port, process.env.HOST || '127.0.0.1', () => {
+  console.log(`DSS website: http://localhost:${server.address().port}`);
+  if (setupToken) console.log(`Create your administrator account: http://localhost:${server.address().port}/login.html?setup=${setupToken}`);
+  if (storage) syncFromStorage(0).catch(err => console.warn('[DB Warmup]', err.message));
+});
