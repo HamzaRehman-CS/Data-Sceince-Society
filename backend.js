@@ -273,7 +273,15 @@ async function api(req, res, url) {
   const route = url.pathname, method = req.method;
   if (!['GET', 'HEAD'].includes(method)) {
     const origin = req.headers.origin, expected = process.env.PUBLIC_ORIGIN || `http://${req.headers.host}`;
-    if ((origin && origin !== expected) || req.headers['sec-fetch-site'] === 'cross-site') fail(403, 'Request origin is not allowed.');
+    const allowed = new Set([expected]);
+    if (process.env.PUBLIC_ORIGIN) {
+      try {
+        const u = new URL(expected);
+        const altHost = u.hostname.startsWith('www.') ? u.hostname.slice(4) : 'www.' + u.hostname;
+        allowed.add(`${u.protocol}//${altHost}${u.port ? ':' + u.port : ''}`);
+      } catch {}
+    }
+    if ((origin && !allowed.has(origin)) || req.headers['sec-fetch-site'] === 'cross-site') fail(403, 'Request origin is not allowed.');
     if (!req.headers['content-type']?.startsWith('application/json')) fail(415, 'Use application/json.');
   }
   if(route.startsWith('/api/member/')&&!['GET','HEAD'].includes(method)&&currentUser(req)){

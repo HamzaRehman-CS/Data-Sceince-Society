@@ -14,3 +14,11 @@ console.log('Built dist. Run it with node dist/server.js; a Node server is requi
 
 fs.cpSync('assets/fonts','dist/assets/fonts',{recursive:true});
 fs.cpSync('dist/assets','public/assets',{recursive:true});
+fs.cpSync('website/styles','public/website/styles',{recursive:true});
+fs.cpSync('website/scripts','public/website/scripts',{recursive:true});
+fs.mkdirSync('public/admin',{recursive:true});
+fs.copyFileSync('website/scripts/app.js','public/app.js');
+fs.copyFileSync('admin/portal.css','public/portal.css');
+fs.copyFileSync('admin/portal.js','public/portal.js');
+fs.copyFileSync('admin/editor.js','public/admin/editor.js');
+fs.copyFileSync('admin/banners.js','public/admin/banners.js');

@@ -8,5 +8,24 @@
       "includeFiles": "{website,accounts,admin,assets,uploads,lib}/**/*"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
+    },
+    {
+      "source": "/website/(styles|scripts)/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }]
+    },
+    {
+      "source": "/(app\\.js|portal\\.css|portal\\.js|admin/editor\\.js|admin/banners\\.js)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/((?!assets/|website/styles/|website/scripts/|admin/editor\\.js|admin/banners\\.js|app\\.js|portal\\.css|portal\\.js|robots\\.txt|sitemap\\.xml|sw\\.js).*)",
+      "destination": "/api/index"
+    }
+  ]
 }

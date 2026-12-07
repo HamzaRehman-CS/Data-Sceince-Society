@@ -563,8 +563,9 @@
         auth.site=pendingPortalContent||await api('/api/content');applyPortalTheme(auth.site.theme);updateBrand(auth.site);login();applyPortalEdits(auth.site);
         if(!portalPreview){
           let loginRevision=auth.site._revision,loginTimer;
-          const syncLogin=async()=>{try{if(!document.hidden){const version=await api('/api/revision');if(version.publishedRevision!==loginRevision&&!document.activeElement?.matches('input,textarea,select')){const site=await api('/api/content');loginRevision=site._revision;window.applySiteContent(site);}}}catch{}finally{loginTimer=setTimeout(syncLogin,1000);}};
-          loginTimer=setTimeout(syncLogin,1000);window.addEventListener('pagehide',()=>clearTimeout(loginTimer));
+          const pollMs=['localhost','127.0.0.1'].includes(location.hostname)?1000:15000;
+          const syncLogin=async()=>{try{if(!document.hidden){const version=await api('/api/revision');if(version.publishedRevision!==loginRevision&&!document.activeElement?.matches('input,textarea,select')){const site=await api('/api/content');loginRevision=site._revision;window.applySiteContent(site);}}}catch{}finally{loginTimer=setTimeout(syncLogin,pollMs);}};
+          loginTimer=setTimeout(syncLogin,pollMs);window.addEventListener('pagehide',()=>clearTimeout(loginTimer));
         }return;
       }
       if (kind === 'admin' && (!auth.user || auth.user.role !== 'admin' || (auth.privateAdminConfigured && !auth.privateAdmin))) { adminLogin(); return; }
@@ -581,8 +582,9 @@
           adminPending=false;
           [overview,model]=await Promise.all([api('/api/admin/overview'),api('/api/admin/content')]);renderAdmin();
         };
-        const checkAdmin=async()=>{clearTimeout(adminTimer);if(adminChecking)return;adminChecking=true;try{if(!document.hidden){const version=await api('/api/revision');if(adminRevision!==version.stateRevision){adminRevision=version.stateRevision;await syncAdmin();}else if(adminPending)await syncAdmin();}}catch{}finally{adminChecking=false;adminTimer=setTimeout(checkAdmin,1000);}};
-        window.addEventListener('pagehide',()=>clearTimeout(adminTimer));window.addEventListener('pageshow',event=>{if(event.persisted)checkAdmin();});window.addEventListener('focus',checkAdmin);adminTimer=setTimeout(checkAdmin,1000);
+        const adminPollMs=['localhost','127.0.0.1'].includes(location.hostname)?1000:10000;
+        const checkAdmin=async()=>{clearTimeout(adminTimer);if(adminChecking)return;adminChecking=true;try{if(!document.hidden){const version=await api('/api/revision');if(adminRevision!==version.stateRevision){adminRevision=version.stateRevision;await syncAdmin();}else if(adminPending)await syncAdmin();}}catch{}finally{adminChecking=false;adminTimer=setTimeout(checkAdmin,adminPollMs);}};
+        window.addEventListener('pagehide',()=>clearTimeout(adminTimer));window.addEventListener('pageshow',event=>{if(event.persisted)checkAdmin();});window.addEventListener('focus',checkAdmin);adminTimer=setTimeout(checkAdmin,adminPollMs);
       }
       else {
         await loadMember();let pendingRefresh=false,lastRevision=member?.stateRevision ?? auth.stateRevision,timer,checking=false;
@@ -590,16 +592,17 @@
           if(document.hidden||$('#editor-dialog')?.open||document.activeElement?.matches('input,textarea,select')){pendingRefresh=true;return;}
           pendingRefresh=false;try{await loadMember();}catch(error){if(error.status===401)location.replace('/login.html');else toast(error.message,true);}
         };
+        const memberPollMs=['localhost','127.0.0.1'].includes(location.hostname)?1000:12000;
         const check=async()=>{
           clearTimeout(timer);if(checking)return;checking=true;
-          try{if(!document.hidden){const version=await api('/api/revision');if(lastRevision!==version.stateRevision){lastRevision=version.stateRevision;await syncMember();}}}catch{}finally{checking=false;timer=setTimeout(check,1000);}
+          try{if(!document.hidden){const version=await api('/api/revision');if(lastRevision!==version.stateRevision){lastRevision=version.stateRevision;await syncMember();}}}catch{}finally{checking=false;timer=setTimeout(check,memberPollMs);}
         };
         document.addEventListener('close',()=>{if(pendingRefresh)syncMember();},true);
         document.addEventListener('focusout',()=>{if(pendingRefresh)setTimeout(syncMember,0);});
         document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncMember();check();}});
         window.addEventListener('focus',check);window.addEventListener('pagehide',()=>clearTimeout(timer));window.addEventListener('pageshow',event=>{if(event.persisted)check();});
         const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('dss-live-content'):null;channel?.addEventListener('message',check);
-        timer=setTimeout(check,1000);
+        timer=setTimeout(check,memberPollMs);
       }
     } catch (error) { $('#app').innerHTML = `<main class="member-main"><section class="panel"><h1>Unable to load the portal</h1><p>${h(error.message)}</p><a class="btn primary" href="${h(location.pathname)}">Try again</a></section></main>`; }
   })();
