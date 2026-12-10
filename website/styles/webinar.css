@@ -1,0 +1,24 @@
+/* Webinar registration page + home popup */
+.webinar-layout{display:grid;gap:2rem;grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:900px){.webinar-layout{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:2.5rem}}
+.webinar-intro .page-eyebrow{margin-bottom:.75rem}
+.webinar-note{margin-top:1rem;color:var(--soc-muted,#64748b);font-size:.95rem;line-height:1.5}
+.webinar-poster-card{border:1px solid var(--soc-line,#e2e8f0);border-radius:1rem;overflow:hidden;background:#fff}
+.webinar-poster-card img{display:block;width:100%;height:auto}
+.webinar-form-card h2{margin:0 0 .35rem}
+.webinar-form-card .form-section-title{margin:1.35rem 0 .65rem;font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;color:var(--soc-muted,#64748b)}
+.webinar-form-card .join-fields{display:grid;gap:1rem;grid-template-columns:1fr}
+@media (min-width:640px){.webinar-form-card .join-fields{grid-template-columns:1fr 1fr}.webinar-form-card .join-field.full{grid-column:1/-1}}
+.webinar-honeypot{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+.webinar-success{display:none;margin-top:1rem;padding:1rem 1.1rem;border-radius:.85rem;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+.webinar-success[data-visible="true"]{display:block}
+.webinar-feedback{min-height:1.25rem;margin:.75rem 0 0;color:#b91c1c;font-size:.92rem}
+
+.webinar-popup-root[hidden]{display:none!important}
+.webinar-popup-backdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:1rem;background:rgba(15,23,42,.55)}
+.webinar-popup-dialog{width:min(100%,28rem);max-height:min(92vh,40rem);overflow:auto;background:#fff;border-radius:1.1rem;box-shadow:0 24px 80px rgba(15,23,42,.28);padding:1rem;position:relative}
+.webinar-popup-close{position:absolute;top:.65rem;right:.65rem;width:2.25rem;height:2.25rem;border:0;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:1.35rem;line-height:1;cursor:pointer}
+.webinar-popup-close:focus-visible{outline:2px solid #165dff;outline-offset:2px}
+.webinar-popup-dialog img{display:block;width:100%;height:auto;border-radius:.75rem}
+.webinar-popup-actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1rem}
+.webinar-popup-actions .soc-button{flex:1 1 8rem;text-align:center}

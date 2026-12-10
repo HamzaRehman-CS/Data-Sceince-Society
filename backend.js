@@ -18,7 +18,7 @@ seed.collections.navigation ||= ['index:Home','about:About','research:Research',
 seed.collections.announcements ||= [];
 seed.portal ||= { loginHeading: 'Welcome back.', loginDescription: 'Your people. Your projects. Your next possibility.', studentDescription: 'Your space to learn, build and connect with students across Pakistan.', ambassadorDescription: 'Lead your campus. Share opportunities. Help your community grow.' };
 for (const [key, records] of Object.entries(seed.collections || {})) records.forEach((record, i) => { record.id ??= `${key}-${i + 1}`; });
-let db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB, 'utf8')) : { users: [], sessions: [], inquiries: [], registrations: [], bookmarks: [], activities: [], audit: [], uploads: [], content: clone(seed), draft: clone(seed), revision: 1, publishedRevision: 1, history: [] };
+let db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB, 'utf8')) : { users: [], sessions: [], inquiries: [], registrations: [], bookmarks: [], activities: [], audit: [], uploads: [], webinarRegistrations: [], content: clone(seed), draft: clone(seed), revision: 1, publishedRevision: 1, history: [] };
 // Upgrade only untouched design defaults; preserve accounts, drafts and custom copy.
 const designDefaults=JSON.parse(fs.readFileSync(path.join(ROOT,'website/design-defaults.json'),'utf8'));
 function upgradeDesign(content){
@@ -88,6 +88,7 @@ upgradeVisual(db.content);upgradeVisual(db.draft);
 normalizeContent(db.content);normalizeContent(db.draft);
 db.contributions ||= [];
 db.verificationCodes ||= [];
+db.webinarRegistrations ||= [];
 for(const user of db.users)if(user.role==='student'&&user.status==='pending')user.role='member';
 if (!db.users.some(u => u.role === 'admin') && process.env.DSS_MANUAL_SETUP !== '1' && !auth.enabled && !process.env.VERCEL && process.env.NODE_ENV !== 'production') {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -105,6 +106,7 @@ let storageSynced = false, storageCheckedAt = 0, storageTx = '', lastCommitTx = 
 function prepareLoadedState() {
   db.contributions ||= [];
   db.verificationCodes ||= [];
+  db.webinarRegistrations ||= [];
   normalizeContent(db.content);
   normalizeContent(db.draft);
 }
@@ -170,7 +172,7 @@ function validateAmbassador(profile, consent) {
 }
 function safeURL(value) { return !value || /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#|[a-z0-9_-]+\.html(?:[?#]|$))/i.test(value) && !/[\x00-\x20<>"'\\]/.test(value); }
 const collections = ['blogs', 'papers', 'events', 'projects', 'resources', 'team', 'stats', 'navigation', 'announcements', 'opportunities', 'roadmap', 'faq', 'showcase', 'learningProjects'];
-const pages = ['index', 'about', 'research', 'projects', 'events', 'blog', 'resources', 'community', 'join', 'ambassador', 'opportunities', 'contact', 'login', 'student-dashboard', 'member-dashboard', 'ambassador-dashboard', 'start', 'detail', 'learn', '404', '500', 'offline', 'arcade'];
+const pages = ['index', 'about', 'research', 'projects', 'events', 'blog', 'resources', 'community', 'join', 'ambassador', 'opportunities', 'contact', 'webinar', 'login', 'student-dashboard', 'member-dashboard', 'ambassador-dashboard', 'start', 'detail', 'learn', '404', '500', 'offline', 'arcade'];
 function validateContent(content) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) fail(400, 'Invalid content.');
   for(const key of collections){const value=content.collections?.[key];if(value!==undefined&&(!Array.isArray(value)||value.length>500))fail(400,'Invalid '+key+' collection.');if(value===undefined&&!['roadmap','faq','showcase','learningProjects'].includes(key))fail(400,'Invalid '+key+' collection.');}
@@ -383,7 +385,7 @@ async function api(req, res, url) {
     const user = authorize(req, 'admin'), input = await body(req);
     await mutate(() => { requireRevision(input.revision); const version = db.history.find(h => h.id === input.id); if (!version) fail(404, 'Version not found.'); db.draft = clone(version.content); upgradeDesign(db.draft); upgradeVisual(db.draft); normalizeContent(db.draft); db.revision++; audit(user, 'Restored earlier version to draft'); }); return json(res, { success: true });
   }
-  if (route === '/api/admin/overview' && method === 'GET') { authorize(req, 'admin'); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, audit: db.audit, uploads: db.uploads, tasks:db.tasks||[], coursework:db.coursework||[] }); }
+  if (route === '/api/admin/overview' && method === 'GET') { authorize(req, 'admin'); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, webinarRegistrations: db.webinarRegistrations || [], audit: db.audit, uploads: db.uploads, tasks:db.tasks||[], coursework:db.coursework||[] }); }
   if (route === '/api/admin/reset-password' && method === 'POST') {
     const admin = authorize(req, 'admin'), input = await body(req), token = crypto.randomBytes(32).toString('hex');
     await mutate(() => { const user = db.users.find(u => u.id === input.id); if (!user || user.role === 'admin') fail(400, 'Choose a member account.'); user.passwordReset = { token: digest(token), expires: Date.now() + 3600000 }; audit(admin, 'Created password reset link for ' + user.email); });
@@ -414,6 +416,62 @@ async function api(req, res, url) {
       if(Object.hasOwn(input,'cabinetPosition'))user.cabinetPosition=clean(input.cabinetPosition,100);
       if(user.role!=='member')user.cabinetPosition='';
     }); broadcast(); return json(res, { success: true });
+  }
+
+  if (route === '/api/webinar-register' && method === 'POST') {
+    rateLimit(req, 'webinar');
+    const input = await body(req);
+    if (input.website) return json(res, { success: true }, 201);
+    const registration = {
+      id: crypto.randomUUID(),
+      name: clean(input.name, 100),
+      registrationId: clean(input.registrationId, 100),
+      university: clean(input.university, 200),
+      program: clean(input.program, 120),
+      semester: clean(input.semester, 2),
+      email: email(input.email),
+      whatsapp: clean(input.whatsapp, 20).replace(/[\s-]/g, ''),
+      linkedin: clean(input.linkedin, 300),
+      date: new Date().toISOString()
+    };
+    if (!registration.name || !registration.registrationId || !registration.university || !registration.program || !registration.semester || !registration.whatsapp) fail(400, 'Please complete all required fields.');
+    if (!/^[1-8]$/.test(registration.semester)) fail(400, 'Choose a semester from 1 to 8.');
+    if (!/^(?:\+92|0)3\d{9}$/.test(registration.whatsapp)) fail(400, 'Enter a Pakistani WhatsApp number, such as 03001234567.');
+    if (registration.linkedin) {
+      if (!/^https?:\/\//i.test(registration.linkedin) || !safeURL(registration.linkedin)) fail(400, 'Enter a full LinkedIn URL starting with https://');
+    }
+    const accepted = await mutate(() => {
+      db.webinarRegistrations ||= [];
+      const now = Date.now(), ip = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress, key = digest('webinar:' + ip);
+      db.webinarLimits = (db.webinarLimits || []).filter(x => x.until > now).slice(-4096);
+      let limit = db.webinarLimits.find(x => x.key === key);
+      if (!limit) { limit = { key, count: 0, until: now + 900000 }; db.webinarLimits.push(limit); }
+      if (limit.count >= 12) return 'rate';
+      if (db.webinarRegistrations.some(r => r.email === registration.email)) return 'duplicate';
+      limit.count++;
+      db.webinarRegistrations.unshift(registration);
+      return 'ok';
+    });
+    if (accepted === 'rate') fail(429, 'Too many attempts. Please try again in 15 minutes.');
+    if (accepted === 'duplicate') fail(409, 'This email is already registered for the webinar.');
+    return json(res, { success: true, message: 'Thank you for registering! Your spot request has been received. Our team will contact you soon with the webinar details.' }, 201);
+  }
+  if (route === '/api/admin/webinar-registrations' && method === 'GET') {
+    authorize(req, 'admin');
+    return json(res, { registrations: db.webinarRegistrations || [] });
+  }
+  if (route === '/api/admin/webinar-registrations.csv' && method === 'GET') {
+    authorize(req, 'admin');
+    const rows = db.webinarRegistrations || [];
+    const escapeCell = value => {
+      let text = String(value ?? '');
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const header = ['Name','Registration ID','University','Program','Semester','Email','WhatsApp','LinkedIn','Submitted At'];
+    const lines = [header.map(escapeCell).join(',')].concat(rows.map(r => [r.name,r.registrationId,r.university,r.program,r.semester,r.email,r.whatsapp,r.linkedin,r.date].map(escapeCell).join(',')));
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="webinar-registrations.csv"', 'Cache-Control': 'no-store' });
+    return res.end(lines.join('\r\n'));
   }
   if (route === '/api/contact' && method === 'POST') {
     rateLimit(req, 'contact'); const input = await body(req), inquiry = { id: crypto.randomUUID(), name: clean(input.name, 100), email: email(input.email), message: clean(input.message, 10000), status: 'new', date: new Date().toISOString() };
@@ -615,7 +673,7 @@ async function serve(req, res, url) {
     const routes=Object.fromEntries(pages.map(p=>['/'+p+'.html',(['login','student-dashboard','member-dashboard','ambassador-dashboard'].includes(p)?'accounts/':'website/pages/')+(['student-dashboard','ambassador-dashboard'].includes(p)?'member-dashboard':p)+'.html']));
     Object.assign(routes,{'/private-admin.html':'admin/index.html','/app.js':'website/scripts/app.js','/content.js':'website/scripts/content.js','/style.css':'website/styles/base.css','/portal.js':'admin/portal.js','/portal.css':'admin/portal.css'});
     if(url.pathname!=='/admin')delete routes['/private-admin.html'];
-    for(const asset of ['robots.txt','sitemap.xml','assets/manifest.webmanifest','assets/dss-og.svg','assets/dss-mark.svg','assets/fonts/inter-latin.woff2','accounts/workspace.css','website/styles/blueprint.css','website/styles/page-motion.css','website/scripts/page-motion.js','website/scripts/student-experience.js','website/scripts/learning-studio.js','website/scripts/model-arcade.js','website/scripts/arcade.js','website/scripts/arcade-404.js','website/styles/model-arcade.css','website/styles/learning-studio.css','website/styles/student-experience.css','website/scripts/catalog.js','website/scripts/data-surface.js','assets/tailwind.css','assets/lucide.js','website/styles/society.css','website/styles/identity.css','website/scripts/identity.js','website/scripts/background.js','website/scripts/banners.js','website/scripts/society.js','website/scripts/editor-bridge.js','admin/editor.js','admin/banners.js'])routes['/'+asset]=asset;
+    for(const asset of ['robots.txt','sitemap.xml','assets/manifest.webmanifest','assets/dss-og.svg','assets/dss-mark.svg','assets/webinar-poster.jpeg','assets/fonts/inter-latin.woff2','accounts/workspace.css','website/styles/blueprint.css','website/styles/page-motion.css','website/scripts/page-motion.js','website/scripts/student-experience.js','website/scripts/learning-studio.js','website/scripts/model-arcade.js','website/scripts/arcade.js','website/scripts/arcade-404.js','website/styles/model-arcade.css','website/styles/learning-studio.css','website/styles/student-experience.css','website/styles/webinar.css','website/scripts/webinar.js','website/scripts/webinar-popup.js','website/scripts/catalog.js','website/scripts/data-surface.js','assets/tailwind.css','assets/lucide.js','website/styles/society.css','website/styles/identity.css','website/scripts/identity.js','website/scripts/background.js','website/scripts/banners.js','website/scripts/society.js','website/scripts/editor-bridge.js','admin/editor.js','admin/banners.js'])routes['/'+asset]=asset;
     routes['/manifest.webmanifest']='assets/manifest.webmanifest';
     routes['/assets/dss-og.png']='assets/dss-og.svg';
     routes['/sw.js']='sw.js';
