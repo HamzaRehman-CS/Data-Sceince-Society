@@ -9,6 +9,8 @@ const { committedResponse } = require('./lib/committed-response');
 const {normalizeContent,adminLink}=require('./lib/workspace-config');
 const {eligible:taskEligible,taskInput}=require('./lib/tasks');
 const learningProjects=require('./lib/learning-projects');
+const webinarEmail=require('./lib/webinar-email');
+const { containsLink } = require('./lib/link-check');
 const {normalizeApplications,validateApplications,applicationAnswers}=require('./lib/application-config');
 fs.mkdirSync(DATA, { recursive: true });
 const DB = path.join(DATA, 'database.json'), clone = v => structuredClone(v);
@@ -432,9 +434,11 @@ async function api(req, res, url) {
       email: email(input.email),
       whatsapp: clean(input.whatsapp, 20).replace(/[\s-]/g, ''),
       linkedin: clean(input.linkedin, 300),
-      date: new Date().toISOString()
+      date: new Date().toISOString(),
+      emailStatus: 'pending'
     };
     if (!registration.name || !registration.registrationId || !registration.university || !registration.program || !registration.semester || !registration.whatsapp) fail(400, 'Please complete all required fields.');
+    if ([registration.name, registration.program, registration.university].some(containsLink)) fail(400, 'Please remove links, website addresses and email addresses from your name, program and university.');
     if (!/^[1-8]$/.test(registration.semester)) fail(400, 'Choose a semester from 1 to 8.');
     if (!/^(?:\+92|0)3\d{9}$/.test(registration.whatsapp)) fail(400, 'Enter a Pakistani WhatsApp number, such as 03001234567.');
     if (registration.linkedin) {
@@ -454,7 +458,22 @@ async function api(req, res, url) {
     });
     if (accepted === 'rate') fail(429, 'Too many attempts. Please try again in 15 minutes.');
     if (accepted === 'duplicate') fail(409, 'This email is already registered for the webinar.');
-    return json(res, { success: true, message: 'Thank you for registering! Your spot request has been received. Our team will contact you soon with the webinar details.' }, 201);
+    // Runs after the save commits so a slow mail server never holds the storage lock; awaited because Vercel stops work after the response.
+    const delivery = await webinarEmail.sendWebinarConfirmation(registration);
+    try {
+      await mutate(() => {
+        const record = (db.webinarRegistrations || []).find(r => r.id === registration.id);
+        if (!record) return;
+        record.emailStatus = delivery.status;
+        record.emailAttemptedAt = delivery.attemptedAt;
+        if (delivery.code) record.emailError = delivery.code; else delete record.emailError;
+      });
+    } catch (error) { console.warn('[Webinar email] Status not saved:', error?.name || 'Error'); }
+    const sent = delivery.status === 'sent';
+    const message = 'Thank you for registering! Your spot request has been received. ' + (sent
+      ? 'We have emailed your confirmation and personal poster, so please check your inbox and spam folder. Our team will share the Zoom link by email before the webinar starts.'
+      : 'Our team will contact you soon with the webinar details.');
+    return json(res, { success: true, message, emailStatus: delivery.status }, 201);
   }
   if (route === '/api/admin/webinar-registrations' && method === 'GET') {
     authorize(req, 'admin');
@@ -468,8 +487,8 @@ async function api(req, res, url) {
       if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
       return '"' + text.replace(/"/g, '""') + '"';
     };
-    const header = ['Name','Registration ID','University','Program','Semester','Email','WhatsApp','LinkedIn','Submitted At'];
-    const lines = [header.map(escapeCell).join(',')].concat(rows.map(r => [r.name,r.registrationId,r.university,r.program,r.semester,r.email,r.whatsapp,r.linkedin,r.date].map(escapeCell).join(',')));
+    const header = ['Name','Registration ID','University','Program','Semester','Email','WhatsApp','LinkedIn','Submitted At','Email Status','Email Attempted At','Email Error'];
+    const lines = [header.map(escapeCell).join(',')].concat(rows.map(r => [r.name,r.registrationId,r.university,r.program,r.semester,r.email,r.whatsapp,r.linkedin,r.date,r.emailStatus,r.emailAttemptedAt,r.emailError].map(escapeCell).join(',')));
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="webinar-registrations.csv"', 'Cache-Control': 'no-store' });
     return res.end(lines.join('\r\n'));
   }

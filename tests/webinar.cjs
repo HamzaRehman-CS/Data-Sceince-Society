@@ -12,7 +12,7 @@ test('webinar registration validation, duplicates, honeypot, admin CSV and publi
   async function start() {
     child = spawn(process.execPath, ['server.js'], {
       cwd: path.join(__dirname, '..'),
-      env: { ...process.env, DATABASE_URL: '', WORKOS_API_KEY: '', WORKOS_CLIENT_ID: '', ADMIN_USERNAME: '', ADMIN_PASSWORD_HASH: '', VERCEL: '', NODE_ENV: 'test', DSS_MANUAL_SETUP: '0', DSS_DATA_DIR: dir, PORT: '0' },
+      env: { ...process.env, DATABASE_URL: '', WORKOS_API_KEY: '', WORKOS_CLIENT_ID: '', ADMIN_USERNAME: '', ADMIN_PASSWORD_HASH: '', VERCEL: '', NODE_ENV: 'test', DSS_MANUAL_SETUP: '0', DSS_DATA_DIR: dir, PORT: '0', GMAIL_USER: '', GMAIL_APP_PASSWORD: '' },
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -85,7 +85,7 @@ test('webinar registration validation, duplicates, honeypot, admin CSV and publi
     };
     const first = await guest.request('/api/webinar-register', 'POST', payload);
     assert.equal(first.status, 201, JSON.stringify(first.value));
-    assert.match(first.value.message || '', /Thank you for registering/);
+    assert.deepEqual(first.value, { success: true, message: 'Thank you for registering! Your spot request has been received. Our team will contact you soon with the webinar details.', emailStatus: 'not_configured' });
 
     const duplicate = await guest.request('/api/webinar-register', 'POST', { ...payload, email: 'WEBINAR-TEST@example.invalid', registrationId: 'REG-1002' });
     assert.equal(duplicate.status, 409);
@@ -114,6 +114,8 @@ test('webinar registration validation, duplicates, honeypot, admin CSV and publi
     assert.match(csv.headers.get('content-type') || '', /text\/csv/i);
     assert.match(String(csv.value), /'=1\+1/);
     assert.match(String(csv.value), /csv-formula@example\.invalid/);
+    assert.match(String(csv.value), /"Email Status"/);
+    assert.match(String(csv.value), /"not_configured"/);
 
     const overview = await admin.request('/api/admin/overview');
     assert.ok(Array.isArray(overview.value.webinarRegistrations));
@@ -121,7 +123,9 @@ test('webinar registration validation, duplicates, honeypot, admin CSV and publi
 
     const stored = JSON.parse(fs.readFileSync(path.join(dir, 'database.json'), 'utf8'));
     assert.ok(Array.isArray(stored.webinarRegistrations));
-    assert.ok(stored.webinarRegistrations.some(r => r.email === 'webinar-test@example.invalid'));
+    const storedFirst = stored.webinarRegistrations.find(r => r.email === 'webinar-test@example.invalid');
+    assert.equal(storedFirst.emailStatus, 'not_configured');
+    assert.equal(storedFirst.emailError, undefined);
   } finally {
     await stop();
     fs.rmSync(dir, { recursive: true, force: true });

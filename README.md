@@ -4,6 +4,8 @@ Node.js 22+ website with the existing admin editor and community dashboards. Run
 
 Copy .env.workos.example to .env or .env.local and fill it privately. Enable WorkOS email verification, Google and GitHub. Generate a random WORKOS_COOKIE_PASSWORD of at least 32 characters.
 
+Webinar confirmation emails (with the personal "I'm Attending" poster attached) are sent through Gmail SMTP when GMAIL_USER and GMAIL_APP_PASSWORD (a Google app password, not the account password) are set. Without them registrations still succeed and are marked not_configured.
+
 Only /admin opens administrator sign-in; older admin/build URLs return 404. Saved public navigation and public links exclude administration. Set ADMIN_USERNAME and ADMIN_PASSWORD_HASH on the server; the hash format is a 16-byte hex salt, a colon, and a 64-byte scrypt hash. Admin sessions expire after one hour, are revoked on credential rotation, and use a separate secure cookie. Failed sign-in limits persist in the database. Member OAuth accounts  cannot grant access to the administration APIs.
 
 Register /callback as the WorkOS redirect URI. /auth/login initiates sign-in and /auth/signup starts registration. Set PUBLIC_ORIGIN and WORKOS_REDIRECT_URI to HTTPS URLs in production. Sign-out now revokes the WorkOS session server-side, blocks session-cookie replay in the database and clears cookies before returning directly to /?signedOut=1. It does not depend on a hosted logout redirect setting.
