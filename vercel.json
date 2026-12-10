@@ -5,7 +5,8 @@
   "outputDirectory": "public",
   "functions": {
     "api/index.js": {
-      "includeFiles": "{website,accounts,admin,assets,uploads,lib}/**/*"
+      "maxDuration": 30,
+      "includeFiles": "{website,accounts,admin,assets,uploads,lib,node_modules/@napi-rs}/**/*"
     }
   },
   "headers": [
