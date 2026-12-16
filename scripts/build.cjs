@@ -13,6 +13,7 @@ fs.writeFileSync('dist/package.json', JSON.stringify({ name: 'dss-website', priv
 console.log('Built dist. Run it with node dist/server.js; a Node server is required.');
 
 fs.cpSync('assets/fonts','dist/assets/fonts',{recursive:true});
+if (fs.existsSync('assets/certificates')) fs.cpSync('assets/certificates','dist/assets/certificates',{recursive:true});
 fs.cpSync('dist/assets','public/assets',{recursive:true});
 fs.cpSync('website/styles','public/website/styles',{recursive:true});
 fs.cpSync('website/scripts','public/website/scripts',{recursive:true});
