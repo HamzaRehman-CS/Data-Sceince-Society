@@ -701,15 +701,15 @@ async function serve(req, res, url) {
     Object.assign(routes, { '/private-admin.html': 'admin/index.html', '/app.js': 'website/scripts/app.js', '/content.js': 'website/scripts/content.js', '/style.css': 'website/styles/base.css', '/portal.js': 'admin/portal.js', '/portal.css': 'admin/portal.css' });
     if (url.pathname !== '/admin') delete routes['/private-admin.html'];
     for (const asset of ['robots.txt', 'sitemap.xml', 'assets/manifest.webmanifest', 'assets/dss-og.svg', 'assets/dss-mark.svg', 'assets/webinar-poster.jpeg', 'assets/fonts/inter-latin.woff2', 'accounts/workspace.css', 'website/styles/blueprint.css', 'website/styles/page-motion.css', 'website/scripts/page-motion.js', 'website/scripts/student-experience.js', 'website/scripts/learning-studio.js', 'website/scripts/model-arcade.js', 'website/scripts/arcade.js', 'website/scripts/arcade-404.js', 'website/scripts/verification.js', 'website/styles/model-arcade.css', 'website/styles/learning-studio.css', 'website/styles/student-experience.css', 'website/styles/webinar.css', 'website/scripts/webinar.js', 'website/scripts/webinar-popup.js', 'website/scripts/catalog.js', 'website/scripts/data-surface.js', 'assets/tailwind.css', 'assets/lucide.js', 'website/styles/society.css', 'website/styles/identity.css', 'website/scripts/identity.js', 'website/scripts/background.js', 'website/scripts/banners.js', 'website/scripts/society.js', 'website/scripts/editor-bridge.js', 'admin/editor.js', 'admin/banners.js']) routes['/' + asset] = asset;
-    if (/^\/assets\/certificates\/[a-zA-Z0-9_-]+\.png$/.test(route)) routes[route] = route.slice(1);
-    routes['/manifest.webmanifest']='assets/manifest.webmanifest';
-    routes['/assets/dss-og.png']='assets/dss-og.svg';
-    routes['/sw.js']='sw.js';
-    routes['/404.html']='website/pages/404.html';
-    routes['/500.html']='website/pages/500.html';
-    routes['/offline.html']='website/pages/offline.html';
-    routes['/verification']='website/pages/verification.html';
-    if(!routes[route]) {
+    if (/^\/assets\/certificates\/[a-zA-Z0-9_-]+\.(png|pdf)$/.test(route)) routes[route] = route.slice(1);
+    routes['/manifest.webmanifest'] = 'assets/manifest.webmanifest';
+    routes['/assets/dss-og.png'] = 'assets/dss-og.svg';
+    routes['/sw.js'] = 'sw.js';
+    routes['/404.html'] = 'website/pages/404.html';
+    routes['/500.html'] = 'website/pages/500.html';
+    routes['/offline.html'] = 'website/pages/offline.html';
+    routes['/verification'] = 'website/pages/verification.html';
+    if (!routes[route]) {
       if ((req.headers.accept || '').includes('text/html')) {
         try {
           const data = await fsp.readFile(path.join(ROOT, 'website/pages/404.html'));

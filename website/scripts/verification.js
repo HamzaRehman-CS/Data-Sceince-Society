@@ -43,8 +43,9 @@
       dateEl.textContent = c.date;
       previewEl.src = c.file;
       previewEl.alt = 'Certificate for ' + c.name + ' (' + c.id + ')';
-      downloadEl.href = c.file;
-      downloadEl.setAttribute('download', c.id + '.png');
+      const pdfUrl = c.pdf || c.file.replace(/\.png$/i, '.pdf');
+      downloadEl.href = pdfUrl;
+      downloadEl.setAttribute('download', c.id + '.pdf');
       resultBox.hidden = false;
     } catch {
       resultBox.hidden = true;
