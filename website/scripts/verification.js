@@ -41,9 +41,10 @@
       eventEl.textContent = c.event;
       speakerEl.textContent = c.speaker;
       dateEl.textContent = c.date;
-      previewEl.src = c.file;
+      const certVer = '?v=20261216c';
+      previewEl.src = c.file + certVer;
       previewEl.alt = 'Certificate for ' + c.name + ' (' + c.id + ')';
-      const pdfUrl = c.pdf || c.file.replace(/\.png$/i, '.pdf');
+      const pdfUrl = (c.pdf || c.file.replace(/\.png$/i, '.pdf')) + certVer;
       downloadEl.href = pdfUrl;
       downloadEl.setAttribute('download', c.id + '.pdf');
       resultBox.hidden = false;
