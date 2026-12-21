@@ -2,6 +2,7 @@
 (() => {
   let teamFilter = 'all';
   const groups = {
+    advisor: ['Community advisors', 'Guidance and mentorship for the society.'],
     executive: ['Executive team', 'Direction, coordination, and society leadership.'],
     director: ['Directors', 'The people guiding programmes and activities.'],
     subteam: ['Society teams', 'The people bringing the day-to-day work to life.'],
@@ -9,13 +10,13 @@
     other: ['Society members', 'Contributing their time, ideas, and skills.']
   };
   const category = member => Object.hasOwn(groups, member.category) ? member.category : 'other';
-  const portrait = (member, heading = 'h4') => `<article class="soc-team-card" data-record="team:${esc(member.id)}"><div class="soc-portrait"><span class="portrait-initials" aria-hidden="true">${esc(String(member.name || '').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join(''))}</span>${member.image ? `<img src="${esc(member.image)}" alt="${esc(member.name)}" loading="lazy" decoding="async" width="500" height="540">` : ''}</div><div class="team-copy"><span class="team-category">${esc(groups[category(member)][0])}</span><${heading}>${esc(member.name)}</${heading}><p class="team-role">${esc(member.role)}</p><p>${esc(member.bio)}</p></div></article>`;
+  const portrait = (member, heading = 'h4') => `<article class="soc-team-card" data-record="team:${esc(member.id)}"><div class="soc-portrait"><span class="portrait-initials" aria-hidden="true">${esc(String(member.name || '').trim().split(/\s+/).map(n => n[0]).slice(0, 2).join(''))}</span>${member.image ? `<img src="${esc(member.image)}" alt="${esc(member.name)}" loading="lazy" decoding="async" width="500" height="540">` : ''}</div><div class="team-copy"><span class="team-category">${esc(groups[category(member)][0])}</span><${heading}>${esc(member.name)}</${heading}><p class="team-role">${esc(member.role)}</p>${member.bio ? `<p class="team-bio is-clamped">${esc(member.bio)}</p><button type="button" class="team-bio-toggle" aria-expanded="false">Learn more</button>` : ''}</div></article>`;
   function renderTeam(records) {
     const team = document.getElementById('team-grid');
     if (!team) return;
     // Public profiles are independent of private application/account data.
     const members = (records.team || []).filter(m => category(m) !== 'ambassador');
-    const keys = teamFilter === 'all' ? ['executive', 'director', 'subteam', 'other'] : [teamFilter];
+    const keys = teamFilter === 'all' ? ['advisor', 'executive', 'director', 'subteam', 'other'] : [teamFilter];
     team.innerHTML = keys.map(key => {
       const list = members.filter(m => category(m) === key);
       if (!list.length) return '';
@@ -43,6 +44,15 @@
     }
   };
   document.addEventListener('click', event => {
+    const bioBtn = event.target.closest('.team-bio-toggle');
+    if (bioBtn) {
+      const bio = bioBtn.previousElementSibling;
+      if (!bio) return;
+      const clamped = bio.classList.toggle('is-clamped');
+      bioBtn.setAttribute('aria-expanded', String(!clamped));
+      bioBtn.textContent = clamped ? 'Learn more' : 'Show less';
+      return;
+    }
     const button = event.target.closest('[data-team-filter]');
     if (!button || !['all', 'executive', 'director', 'subteam'].includes(button.dataset.teamFilter)) return;
     teamFilter = button.dataset.teamFilter;
