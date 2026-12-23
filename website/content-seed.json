@@ -273,11 +273,11 @@
         "fileSize": "",
         "funnyRole": "",
         "id": 11,
-        "name": "Dr. Jawad Iqbal",
+        "name": "Dr. Jawaid Iqbal",
         "role": "COMMUNITY ADVISOR",
         "category": "advisor",
         "image": "/assets/team/dr-jawad-iqbal.jpg",
-        "bio": "Community Advisor to Data Science Community, bringing extensive teaching and research experience in applied sciences and computing. Guides the society’s direction, mentors student leaders on projects and workshops, and supports strong links between classroom learning and real-world data science."
+        "bio": "Community Advisor, Associate Professor at Riphah International University, and Adjunct Faculty at PAF-IAST with a PhD in Computer Science. Brings 13+ years of experience researching AI, Data Science, Federated Learning, Blockchain, and Cybersecurity while mentoring future researchers."
       },
       {
         "badge": "",
@@ -292,7 +292,7 @@
         "role": "COMMUNITY ADVISOR",
         "category": "advisor",
         "image": "/assets/team/aamir-malik.jpg",
-        "bio": "Lecturer at Pak-Austria Fachhochschule (PAF-IAST) and Community Advisor to Data Science Community, with an MS in Computer Science from HITEC University Taxila. Formerly taught at AUST and SZABIST Islamabad. His research interests focus on computer vision, deep learning, medical imaging, and human activity recognition using CNN architectures, alongside teaching core courses in Programming Fundamentals, Data Structures & Algorithms, OOP, and Database Systems."
+        "bio": "Community Advisor and Lecturer at Pak-Austria Fachhochschule (PAF-IAST) holding an MS in Computer Science from HITEC University Taxila. Researches computer vision, deep learning, and medical imaging while teaching core computing courses and mentoring student teams toward impactful, applied projects."
       },
       {
         "badge": "",
@@ -307,7 +307,7 @@
         "role": "PRESIDENT & FOUNDER",
         "category": "executive",
         "image": "/assets/team/hussain-ahmed-durrani.jpg",
-        "bio": "Founder and President of Data Science Community. Leads the society’s direction and brings student teams together around practical learning, collaboration, and meaningful projects."
+        "bio": "President and Founder leading Data Science Community’s vision, growth, and long-term direction. Brings student teams together across disciplines, builds partnerships and speaker initiatives, and shapes practical opportunities that help learners collaborate, lead, and grow with confidence."
       },
       {
         "badge": "",
@@ -322,7 +322,7 @@
         "role": "VICE PRESIDENT",
         "category": "executive",
         "image": "/assets/team/hamza-rehman.jpg",
-        "bio": "Co-founder of Data Science Community and a creative full-stack developer focused on AI development, data, and web engineering. I designed and built this whole website from scratch — working with Python, JavaScript, Node.js, PostgreSQL, Next.js, and Tailwind CSS. I oversee society operations, mentor student teams, and help turn ideas into practical workshops and real projects."
+        "bio": "Vice President and Co-founder building creative full-stack, AI, and data engineering solutions. Designed and built this entire website from scratch using Python, JavaScript, Node.js, PostgreSQL, Next.js, and Tailwind CSS while overseeing society operations and mentoring student teams."
       },
       {
         "badge": "",
@@ -337,7 +337,7 @@
         "role": "GENERAL SECRETARY",
         "category": "executive",
         "image": "/assets/team/faizan.jpg",
-        "bio": "Keeps society planning, meeting notes, and internal communications organised across all teams. Coordinates schedules, tracks ongoing initiatives, and makes sure every department has what it needs to turn ideas into real student events and projects."
+        "bio": "General Secretary keeping society planning, meeting records, and internal communications well organised across teams. Coordinates schedules, tracks active initiatives, and ensures every department has the structure and clarity needed to deliver workshops, projects, and student events smoothly."
       },
       {
         "badge": "",
@@ -352,7 +352,7 @@
         "role": "DIRECTOR PLATFORM & DEVELOPMENT",
         "category": "director",
         "image": "/assets/team/abdul-hannan.jpg",
-        "bio": "I am a Computer Science undergraduate with a strong interest in Artificial Intelligence, Machine Learning, and emerging technologies. I enjoy exploring innovative ideas and transforming technical concepts into practical solutions. My interests include Generative AI, Large Language Models (LLMs), and AI-powered applications. Currently, I am working as a Website and Platform Manager at the Data Science Society, contributing to its digital presence and technical operations. I am passionate about continuous learning, research, and collaborating with people to build impactful projects."
+        "bio": "Director of Platform and Development driven by artificial intelligence, machine learning, Generative AI, and Large Language Models. Manages the society’s website and technical platform operations, turning innovative concepts into practical digital tools while collaborating with students on impactful projects."
       },
       {
         "badge": "",
@@ -367,7 +367,7 @@
         "role": "DIRECTOR EVENT MANAGEMENT & MEDIA",
         "category": "director",
         "image": "/assets/team/fawad-hussain.jpg",
-        "bio": "Leads event planning and media coordination for the society, bringing teams together to organize engaging sessions and share community highlights clearly with students."
+        "bio": "Director of Event Management and Media overseeing planning, execution, and visual coverage across Data Science Community. Aligns student teams so workshops, speaker sessions, and community meetups feel welcoming, well-run, and thoughtfully shared across the society’s channels."
       },
       {
         "badge": "",
@@ -382,7 +382,7 @@
         "role": "DIRECTOR PR & COMMUNICATIONS",
         "category": "director",
         "image": "/assets/team/ehtesham-ul-haq.jpg",
-        "bio": "Behind every community is a story worth telling. I believe in creating connections, amplifying voices, and making sure the people behind the work are seen and heard."
+        "bio": "Director of PR and Communications focused on the stories behind Data Science Community’s work. Builds meaningful connections, amplifies student voices across channels, and ensures the people contributing behind the scenes are consistently recognised, seen, and heard by everyone."
       },
       {
         "badge": "",
@@ -397,22 +397,7 @@
         "role": "DIRECTOR OF PROJECTS & LEARNING",
         "category": "director",
         "image": "/assets/team/memoona-nawaz.jpg",
-        "bio": "A curious mind driven by innovation, continuous learning, and turning ideas into impact. As Director of Projects and Learning Team, I believe in creating opportunities to explore, collaborate, and transform knowledge into practical solutions. I like questioning how things work, experimenting with new ideas, and finding better ways to approach challenges. Always learning, building, and looking for what's next."
-      },
-      {
-        "badge": "",
-        "forks": "",
-        "stars": "",
-        "fileUrl": "",
-        "fileName": "",
-        "fileSize": "",
-        "funnyRole": "",
-        "id": 16,
-        "name": "Abdullah Azeem",
-        "role": "PROJECTS & LEARNING TEAM MEMBER",
-        "category": "subteam",
-        "image": "/assets/team/abdullah-azeem.jpg",
-        "bio": "I’m a first-semester BS Data Science student. Alongside my studies, I work as a video editor. I enjoy shaping raw clips into engaging stories. I’m interested in technology, artificial intelligence, data visualization and digital content creation. In my free time, I like exploring new editing styles. My goal is to combine analytical thinking with creativity, and to tell clear, compelling stories with both data and video. I’m always eager to learn, take on new challenges and grow."
+        "bio": "Director of Projects and Learning driven by curiosity, innovation, and practical impact. Questions how things work, experiments with new approaches, and creates collaborative spaces where students turn theoretical knowledge into real-world projects and lasting skills."
       },
       {
         "badge": "",
@@ -427,7 +412,7 @@
         "role": "MEDIA TEAM MEMBER",
         "category": "subteam",
         "image": "/assets/team/syeda-hadia-fatmi.jpg",
-        "bio": "Supports event planning and media coverage across society sessions, helping keep student activities well-organized, welcoming, and clearly shared."
+        "bio": "Media Team Member supporting visual storytelling, content coordination, and coverage across society activities. Helps document workshops, highlights, and student milestones clearly so every session reaches the community and preserves the energy of collaborative learning together."
       },
       {
         "badge": "",
@@ -442,7 +427,7 @@
         "role": "EVENT MANAGEMENT MEMBER",
         "category": "subteam",
         "image": "/assets/team/muhammad-uzair.jpg",
-        "bio": "Helps coordinate schedules, logistics, and on-ground arrangements so workshops, speaker sessions, and community meetups run smoothly."
+        "bio": "Event Management Member focused on reliable coordination, logistics, and on-ground execution for society programmes. Prepares schedules, supports speaker sessions and meetups, and helps ensure every workshop runs smoothly from initial setup through the final student conversation."
       },
       {
         "badge": "",
@@ -457,7 +442,7 @@
         "role": "PROJECTS & LEARNING TEAM MEMBER",
         "category": "subteam",
         "image": "/assets/team/syed-fariq-ali-shah.jpg",
-        "bio": "BS Data Science student and Python developer working on data analysis and visualization while exploring machine learning and AI."
+        "bio": "Projects and Learning Team Member studying BS Data Science and building with Python for data analysis and visualization. Explores machine learning and artificial intelligence while contributing to hands-on team projects, peer learning sessions, and practical problem-solving initiatives."
       },
       {
         "badge": "",
@@ -472,7 +457,7 @@
         "role": "EVENT MANAGEMENT MEMBER",
         "category": "subteam",
         "image": "/assets/team/ayesha-imran.jpg",
-        "bio": "I am Ayesha Imran, serving as a Management Member of the Society. I enjoy being part of a team, taking initiatives, and contributing to different events and activities. My hobbies include reading and exploring new ideas. I believe in teamwork, responsibility, and continuous learning, and I always look forward to gaining new experiences and improving my skills."
+        "bio": "Event Management Member who enjoys teamwork, taking initiative, and contributing across society activities and events. Drawn to reading and exploring fresh ideas, she values responsibility and continuous learning while gaining practical experience and strengthening her leadership skills."
       },
       {
         "badge": "",
@@ -487,7 +472,7 @@
         "role": "MEDIA TEAM MEMBER",
         "category": "subteam",
         "image": "/assets/team/muhazzam-khan.jpg",
-        "bio": "Supports photography, visual content, and media coverage for society events, helping share student stories and highlights clearly across our platforms."
+        "bio": "Media Team Member contributing to photography, visual content, and digital coverage throughout society initiatives. Captures authentic moments from workshops and community gatherings, turning them into clean, engaging media that celebrates student effort and strengthens our online presence."
       },
       {
         "badge": "",
@@ -502,7 +487,37 @@
         "role": "PROJECTS & LEARNING TEAM MEMBER",
         "category": "subteam",
         "image": "/assets/team/izram-khan.jpg",
-        "bio": "First-semester BS Data Science student with 2+ years of experience in Python. Focused on data cleaning and exploratory data analysis (EDA) with Python libraries, beginner-level machine learning, and DSA (70+ problems solved on LeetCode)."
+        "bio": "Projects and Learning Team Member pursuing BS Data Science with over two years of Python experience. Focuses on data cleaning, exploratory data analysis, beginner machine learning, and data structures and algorithms, with over seventy LeetCode problems solved."
+      },
+      {
+        "badge": "",
+        "forks": "",
+        "stars": "",
+        "fileUrl": "",
+        "fileName": "",
+        "fileSize": "",
+        "funnyRole": "",
+        "id": 16,
+        "name": "Abdullah Azeem",
+        "role": "PROJECTS & LEARNING TEAM MEMBER",
+        "category": "subteam",
+        "image": "/assets/team/abdullah-azeem.jpg",
+        "bio": "Projects and Learning Team Member studying BS Data Science and combining analytical thinking with video editing. Explores artificial intelligence, data visualization, and modern editing styles, aiming to transform raw clips and data into clear, engaging stories."
+      },
+      {
+        "badge": "",
+        "forks": "",
+        "stars": "",
+        "fileUrl": "",
+        "fileName": "",
+        "fileSize": "",
+        "funnyRole": "",
+        "id": 17,
+        "name": "Zorain Gul",
+        "role": "PROJECTS & LEARNING TEAM MEMBER",
+        "category": "subteam",
+        "image": "/assets/team/zorain-gul.jpg",
+        "bio": "Projects and Learning Team Member contributing to hands-on initiatives, technical collaboration, and peer learning across Data Science Community. Supports student project development, explores practical data and computing concepts, and helps turn shared ideas into useful outcomes."
       }
     ],
     "projects": [
