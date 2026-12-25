@@ -95,7 +95,7 @@ db.contributions ||= [];
 db.verificationCodes ||= [];
 db.webinarRegistrations ||= [];
 for (const user of db.users) if (user.role === 'student' && user.status === 'pending') user.role = 'member';
-if (!db.users.some(u => u.role === 'admin') && process.env.DSS_MANUAL_SETUP !== '1' && !auth.enabled && !process.env.VERCEL && process.env.NODE_ENV !== 'production') {
+if (!db.users.some(u => u.role === 'admin') && process.env.DSS_MANUAL_SETUP !== '1' && !auth.enabled && !process.env.VERCEL && process.env.NODE_ENV !== 'production' && !process.env.DATABASE_URL) {
   const salt = crypto.randomBytes(16).toString('hex');
   db.users.push({ id: crypto.randomUUID(), username: 'admin', name: 'Society administrator', email: 'admin@dss.local', password: salt + ':' + crypto.scryptSync('pass', salt, 64).toString('hex'), role: 'admin', status: 'approved', createdAt: new Date().toISOString() });
   fs.writeFileSync(DB, JSON.stringify(db, null, 2), { mode: 0o600 });
