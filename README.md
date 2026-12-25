@@ -18,15 +18,16 @@
 
 ## Overview
 
-The official **Data Science Society** web platform (v2.1) running on **Node.js 22+**. It brings together public society pages, authenticated student/member/ambassador dashboards, configurable application windows, automated webinar email confirmations, and a hardened `/admin` CMS editor.
+The official **Data Science Society** web platform (v2.1) running on **Node.js 22+**. It brings together public society pages, authenticated student/member/ambassador dashboards, a separate Projects & Learning team portal, configurable application windows, automated webinar email confirmations, and a hardened `/admin` CMS editor.
 
 ## Key Highlights
 
 - **WorkOS Authentication:** Email verification, Google OAuth, and GitHub sign-in with server-side session revocation and replay protection.
 - **Role-Based Workspaces:** Separate dashboards for **Students**, **Society Members**, and **Ambassadors**, dynamically customizable from **Admin → Role workspaces**.
+- **Projects & Learning team (`/team`):** Team members draft projects and courses. A director or administrator approves them before they appear on the public website. Team members can view and download student work and remark on it; only the director or an administrator can approve or reject submissions.
 - **Applications & Dynamic Questions:** Open/close membership and ambassador intake windows with custom text, long-answer, and yes/no fields.
 - **Automated Webinar Emails:** Sends registration confirmation emails with personalized *"I'm Attending"* posters generated via `@napi-rs/canvas` and dispatched via Gmail SMTP (`nodemailer`).
-- **Hardened Admin CMS (`/admin`):** Separate secure session cookie, scrypt password hashing, persistent failed-login rate limits, draft-to-publish previews, and CSP security headers.
+- **Hardened Admin CMS (`/admin`):** Separate secure session cookie, scrypt password hashing, persistent failed-login rate limits, draft-to-publish previews, and CSP security headers. Administration APIs use a central permission map so learning-team accounts cannot reach other admin data.
 - **Durable Storage:** Atomic PostgreSQL schema (`dss_state`, `dss_files`) with row-level security for production deployments on Vercel/Supabase, plus local JSON mode for development.
 
 ## Tech Stack

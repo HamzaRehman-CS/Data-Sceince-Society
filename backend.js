@@ -9,6 +9,7 @@ const { committedResponse } = require('./lib/committed-response');
 const { normalizeContent, adminLink } = require('./lib/workspace-config');
 const { eligible: taskEligible, taskInput } = require('./lib/tasks');
 const learningProjects = require('./lib/learning-projects');
+const permissions = require('./lib/permissions');
 const webinarEmail = require('./lib/webinar-email');
 const { containsLink } = require('./lib/link-check');
 const { normalizeApplications, validateApplications, applicationAnswers } = require('./lib/application-config');
@@ -89,6 +90,7 @@ function upgradeVisual(content) {
 }
 upgradeVisual(db.content); upgradeVisual(db.draft);
 normalizeContent(db.content); normalizeContent(db.draft);
+if (learningProjects.restoreWipedTeamPending(db.draft.collections.learningProjects, db.content.collections.learningProjects) && !storage && fs.existsSync(DB)) fs.writeFileSync(DB, JSON.stringify(db, null, 2), { mode: 0o600 });
 db.contributions ||= [];
 db.verificationCodes ||= [];
 db.webinarRegistrations ||= [];
@@ -112,6 +114,7 @@ function prepareLoadedState() {
   db.webinarRegistrations ||= [];
   normalizeContent(db.content);
   normalizeContent(db.draft);
+  learningProjects.restoreWipedTeamPending(db.draft.collections.learningProjects, db.content.collections.learningProjects);
 }
 async function syncFromStorage(maxAgeMs = 1500) {
   if (!storage || process.env.VERCEL) return;
@@ -236,15 +239,42 @@ function currentUser(req) {
   }
   return null;
 }
-function authorize(req, role) {
+function authorize(req, permission) {
   const user = currentUser(req); if (!user) fail(401, 'Please sign in.');
-  if (role === 'admin' && (user.role !== 'admin' || user.status !== 'approved')) fail(403, 'Administrator access required.');
-  if (role === 'admin' && (auth.enabled || process.env.VERCEL) && !privateAdmin.identity(db, req)) fail(403, 'Use the private administrator sign-in.');
-  if (role === 'approved' && user.status !== 'approved') fail(403, 'Your application must be approved first.'); return user;
+  if (!permission) return user;
+  if (permission === 'approved') { if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team portal.'); if (user.status !== 'approved') fail(403, 'Your application must be approved first.'); return user; }
+  const needed = permission === 'admin' ? 'admin.only' : permission;
+  if (permissions.isLearningRole(user.role) && user.status !== 'approved') fail(403, 'Your Projects & Learning team account is waiting for approval.');
+  if (!permissions.can(user, needed)) fail(403, needed === 'admin.only' || user.role === 'admin' ? 'Administrator access required.' : 'You do not have permission to do that.');
+  if (user.role === 'admin' && (auth.enabled || process.env.VERCEL) && !privateAdmin.identity(db, req)) fail(403, 'Use the private administrator sign-in.');
+  return user;
+}
+function requireAdminRoute(req, method, route) {
+  const permission = permissions.permissionFor(method, route);
+  if (!permission) return currentUser(req);
+  return authorize(req, permission);
+}
+function learningStaff(user) { return permissions.isLearningRole(user?.role); }
+function sameJson(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function assertLearningOnlySave(incoming, draft) {
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) fail(400, 'Invalid content.');
+  const allowed = new Set(['collections']);
+  for (const key of Object.keys(incoming)) if (!allowed.has(key) && !sameJson(incoming[key], draft[key])) fail(403, 'Learning team accounts can only change projects and courses.');
+  const collectionsIn = incoming.collections;
+  if (!collectionsIn || typeof collectionsIn !== 'object' || Array.isArray(collectionsIn)) fail(400, 'Learning projects must be a list.');
+  for (const key of Object.keys(collectionsIn)) if (key !== 'learningProjects' && !sameJson(collectionsIn[key], draft.collections?.[key])) fail(403, 'Learning team accounts can only change projects and courses.');
+}
+function learningDraftView() {
+  return { collections: { learningProjects: clone(db.draft.collections.learningProjects || []) }, siteSettings: clone(db.draft.siteSettings || {}), theme: clone(db.draft.theme || {}) };
+}
+function filterLearningOverview(user) {
+  const coursework = (db.coursework || []).map(item => { const { email, ...safe } = item; return safe; });
+  const learningAccounts = db.users.filter(u => permissions.isLearningRole(u.role) || u.requestedRole === 'learning_team').map(u => ({ id: u.id, name: u.name, role: u.role, requestedRole: u.requestedRole || u.role, status: u.status, createdAt: u.createdAt, reviewNote: u.reviewNote || '' }));
+  return { users: [], inquiries: [], activities: [], contributions: [], registrations: [], webinarRegistrations: [], audit: [], uploads: [], tasks: [], coursework, learningAccounts: user.role === 'learning_director' || user.role === 'admin' ? learningAccounts : [], learningPending: learningProjects.pendingLearningProjects(db.draft.collections.learningProjects), learningRole: user.role };
 }
 function sessionCookie(res, value, clear = false) { res.setHeader('Set-Cookie', `dss_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clear ? 0 : 604800}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
 function newSession(user, res) { const value = crypto.randomBytes(32).toString('hex'); db.sessions = db.sessions.filter(s => s.expires > Date.now()); db.sessions.push({ token: digest(value), userId: user.id, expires: Date.now() + 604800000 }); sessionCookie(res, value); }
-function audit(user, action) { db.audit.unshift({ id: crypto.randomUUID(), actor: user.email, action, date: new Date().toISOString() }); db.audit = db.audit.slice(0, 500); }
+function audit(user, action) { db.audit.unshift({ id: crypto.randomUUID(), actor: user.name || user.email, actorName: user.name || '', actorRole: user.role || '', action, date: new Date().toISOString() }); db.audit = db.audit.slice(0, 500); }
 const limits = new Map();
 function rateLimit(req, scope, maximum = 12) {
   const key = scope + (process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress), now = Date.now();
@@ -310,7 +340,26 @@ async function api(req, res, url) {
   if (route === '/api/admin/logout' && method === 'POST') {
     await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' });
   }
-  if ((auth.enabled || process.env.VERCEL) && route.startsWith('/api/auth/') && !['/api/auth/me', '/api/auth/logout'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if ((auth.enabled || process.env.VERCEL) && (route.startsWith('/api/auth/') || route.startsWith('/api/team/')) && !['/api/auth/me', '/api/auth/logout'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if (route === '/api/team/register' && method === 'POST') {
+    rateLimit(req, 'team-register', 20); const input = await body(req), address = email(input.email), name = clean(input.name, 100);
+    if (!name) fail(400, 'Enter your full name.');
+    if (input.role && input.role !== 'learning_team' || input.requestedRole && input.requestedRole !== 'learning_team') fail(403, 'Team signup cannot choose a director or administrator role.');
+    const password = await hash(input.password);
+    await mutate(() => {
+      const existing = db.users.find(u => u.email === address);
+      if (existing) fail(409, existing.role === 'learning_team' || existing.role === 'learning_director' || existing.requestedRole === 'learning_team' ? 'This email already has a learning team account. Please sign in.' : 'This email already has a society account. Use the normal member sign-in.');
+      const user = { id: crypto.randomUUID(), email: address, name, password, role: 'learning_team', requestedRole: 'learning_team', status: 'pending', profile: {}, reviewNote: '', createdAt: new Date().toISOString() };
+      db.users.push(user); newSession(user, res); audit(user, 'Requested Projects & Learning team access');
+    }); return json(res, { success: true, status: 'pending' }, 201);
+  }
+  if (route === '/api/team/login' && method === 'POST') {
+    rateLimit(req, 'team-login', 30); const input = await body(req), identifier = clean(input.email || input.username).toLowerCase(), user = db.users.find(u => u.email === identifier || u.username === identifier);
+    if (!user || !user.password || !await verify(input.password, user.password)) fail(401, 'Your sign-in details are incorrect.');
+    if (!permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(403, 'This account cannot use the Projects & Learning team sign-in.');
+    if (user.status === 'rejected' || user.status === 'suspended') fail(403, 'This learning team account is not active.');
+    await mutate(() => newSession(user, res)); return json(res, { user: publicUser(user) });
+  }
   if (route === '/api/auth/setup' && method === 'POST') {
     rateLimit(req, 'setup'); const input = await body(req), password = await hash(input.password);
     await mutate(() => {
@@ -333,6 +382,7 @@ async function api(req, res, url) {
   if (route === '/api/auth/login' && method === 'POST') {
     rateLimit(req, 'login', 30); const input = await body(req), identifier = clean(input.email || input.username).toLowerCase(), user = db.users.find(u => u.email === identifier || u.username === identifier);
     if (!user || !await verify(input.password, user.password)) fail(401, 'Your sign-in details are incorrect.');
+    if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team sign-in at /team.');
     await mutate(() => newSession(user, res)); return json(res, { user: publicUser(user) });
   }
   if (route === '/api/auth/logout' && method === 'POST') {
@@ -352,9 +402,9 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`data: ${db.publishedRevision}\n\n`); streams.add(res); req.on('close', () => streams.delete(res)); return;
   }
-  if (route === '/api/admin/content' && method === 'GET') { authorize(req, 'admin'); return json(res, { draft: db.draft, revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision || 0, history: db.history.map(({ content, ...h }) => h) }); }
+  if (route === '/api/admin/content' && method === 'GET') { const user = requireAdminRoute(req, method, route); if (learningStaff(user)) return json(res, { draft: learningDraftView(), revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision || 0, history: [] }); return json(res, { draft: db.draft, revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision || 0, history: db.history.map(({ content, ...h }) => h) }); }
   if (route === '/api/admin/live-settings' && method === 'PUT') {
-    const user = authorize(req, 'admin'), input = await body(req);
+    const user = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
       requireRevision(input.revision);
       const content = clone(db.content), draft = clone(db.draft);
@@ -366,38 +416,102 @@ async function api(req, res, url) {
     }); broadcast(); return json(res, { revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision });
   }
   if (route === '/api/admin/content' && method === 'PUT') {
-    const user = authorize(req, 'admin'), input = await body(req); validateContent(input.content);
+    const user = requireAdminRoute(req, method, route), input = await body(req);
+    if (user.role === 'learning_team' && input.publish) fail(403, 'Learning team members cannot publish. Ask the director or an administrator to approve the change.');
     await mutate(() => {
       requireRevision(input.revision);
+      if (learningStaff(user)) {
+        assertLearningOnlySave(input.content, db.draft);
+        const next = clone(db.draft);
+        next.collections.learningProjects = learningProjects.applyLearningSave(user.role, user, db.draft.collections.learningProjects, db.content.collections.learningProjects, input.content.collections.learningProjects, fail);
+        validateContent(next); db.draft = next; db.revision++;
+        audit(user, (user.role === 'learning_team' ? 'Submitted learning project changes for approval' : 'Updated learning projects and courses'));
+        if (user.role === 'learning_director' && input.publish) {
+          db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.name, content: clone(db.content) });
+          db.history = db.history.slice(0, 20);
+          db.content = { ...clone(db.content), collections: { ...clone(db.content.collections), learningProjects: learningProjects.publishableLearningProjects(db.draft.collections.learningProjects, db.content.collections.learningProjects) } };
+          db.publishedRevision++; audit(user, 'Published approved learning projects and courses');
+        }
+        return;
+      }
+      validateContent(input.content);
       db.draft = input.content;
       db.revision++;
       if (input.publish) {
-        db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.email, content: clone(db.content) });
+        db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.name || user.email, content: clone(db.content) });
         db.history = db.history.slice(0, 20);
-        db.content = clone(db.draft);
+        const published = clone(db.draft);
+        published.collections.learningProjects = learningProjects.publishableLearningProjects(db.draft.collections.learningProjects, db.content.collections.learningProjects);
+        db.content = published;
         db.publishedRevision++;
         audit(user, 'Published website');
       } else {
         audit(user, 'Saved website draft');
       }
     });
-    if (input.publish) broadcast();
+    if (input.publish && user.role !== 'learning_team') broadcast();
     return json(res, { revision: db.revision, publishedRevision: db.publishedRevision, stateRevision: db.stateRevision });
   }
   if (route === '/api/admin/publish' && method === 'POST') {
-    const user = authorize(req, 'admin'), input = await body(req);
+    const user = requireAdminRoute(req, method, route), input = await body(req);
+    if (user.role === 'learning_team') fail(403, 'Learning team members cannot publish.');
     await mutate(() => {
-      requireRevision(input.revision); validateContent(db.draft); db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.email, content: clone(db.content) }); db.history = db.history.slice(0, 20);
-      db.content = clone(db.draft); db.publishedRevision++; audit(user, 'Published website');
+      requireRevision(input.revision); validateContent(db.draft); db.history.unshift({ id: crypto.randomUUID(), date: new Date().toISOString(), actor: user.name || user.email, content: clone(db.content) }); db.history = db.history.slice(0, 20);
+      if (user.role === 'learning_director') {
+        db.content = { ...clone(db.content), collections: { ...clone(db.content.collections), learningProjects: learningProjects.publishableLearningProjects(db.draft.collections.learningProjects, db.content.collections.learningProjects) } };
+        audit(user, 'Published approved learning projects and courses');
+      } else {
+        const published = clone(db.draft);
+        published.collections.learningProjects = learningProjects.publishableLearningProjects(db.draft.collections.learningProjects, db.content.collections.learningProjects);
+        db.content = published; audit(user, 'Published website');
+      }
+      db.publishedRevision++;
     }); broadcast(); return json(res, { success: true, stateRevision: db.stateRevision });
   }
   if (route === '/api/admin/restore' && method === 'POST') {
-    const user = authorize(req, 'admin'), input = await body(req);
+    const user = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => { requireRevision(input.revision); const version = db.history.find(h => h.id === input.id); if (!version) fail(404, 'Version not found.'); db.draft = clone(version.content); upgradeDesign(db.draft); upgradeVisual(db.draft); normalizeContent(db.draft); db.revision++; audit(user, 'Restored earlier version to draft'); }); return json(res, { success: true });
   }
-  if (route === '/api/admin/overview' && method === 'GET') { authorize(req, 'admin'); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, webinarRegistrations: db.webinarRegistrations || [], audit: db.audit, uploads: db.uploads, tasks: db.tasks || [], coursework: db.coursework || [] }); }
+  if (route === '/api/admin/overview' && method === 'GET') { const user = requireAdminRoute(req, method, route); if (learningStaff(user)) return json(res, filterLearningOverview(user)); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, webinarRegistrations: db.webinarRegistrations || [], audit: db.audit, uploads: db.uploads, tasks: db.tasks || [], coursework: db.coursework || [], learningAccounts: db.users.filter(u => permissions.isLearningRole(u.role) || u.requestedRole === 'learning_team').map(u => ({ id: u.id, name: u.name, email: u.email, role: u.role, requestedRole: u.requestedRole || u.role, status: u.status, createdAt: u.createdAt, reviewNote: u.reviewNote || '' })), learningPending: learningProjects.pendingLearningProjects(db.draft.collections.learningProjects) }); }
+  if (route === '/api/admin/learning-review' && method === 'POST') {
+    const user = requireAdminRoute(req, method, route), input = await body(req);
+    if (!['approved', 'rejected'].includes(input.decision)) fail(400, 'Choose approve or reject.');
+    if (input.decision === 'rejected' && !clean(input.remark)) fail(400, 'Add a remark before rejecting this change.');
+    await mutate(() => {
+      const draftItem = (db.draft.collections.learningProjects || []).find(item => String(item.id) === String(input.id));
+      if (!draftItem || draftItem.reviewStatus !== 'pending' && draftItem.pendingAction !== 'delete') fail(404, 'That project is not waiting for approval.');
+      if (user.role === 'learning_team') fail(403, 'Learning team members cannot approve or reject projects.');
+      if (draftItem.submittedBy === user.id && user.role !== 'admin' && user.role !== 'learning_director') fail(403, 'You cannot approve your own request.');
+      if (input.decision === 'rejected') {
+        draftItem.reviewStatus = 'rejected'; draftItem.pendingAction = draftItem.pendingAction || 'edit'; draftItem.published = db.content.collections.learningProjects.find(item => String(item.id) === String(draftItem.id))?.published === true; draftItem.rejectionRemark = clean(input.remark, 2000);
+        db.revision++; audit(user, 'Rejected learning project change: ' + draftItem.title); return;
+      }
+      if (draftItem.pendingAction === 'delete') {
+        db.draft.collections.learningProjects = db.draft.collections.learningProjects.filter(item => String(item.id) !== String(draftItem.id));
+        db.content.collections.learningProjects = db.content.collections.learningProjects.filter(item => String(item.id) !== String(draftItem.id));
+      } else {
+        learningProjects.stampApproval(draftItem, user); draftItem.published = true;
+        const liveIndex = db.content.collections.learningProjects.findIndex(item => String(item.id) === String(draftItem.id));
+        if (liveIndex < 0) db.content.collections.learningProjects.push(clone(draftItem)); else db.content.collections.learningProjects[liveIndex] = clone(draftItem);
+      }
+      db.revision++; db.publishedRevision++; audit(user, 'Approved learning project change: ' + (draftItem.title || input.id));
+    }); broadcast(); return json(res, { success: true, revision: db.revision, publishedRevision: db.publishedRevision });
+  }
+  if (route === '/api/admin/learning-accounts' && method === 'PATCH') {
+    const actor = requireAdminRoute(req, method, route), input = await body(req);
+    await mutate(() => {
+      const user = db.users.find(u => u.id === input.id); if (!user || !permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(404, 'Learning team account not found.');
+      if (user.id === actor.id) fail(403, 'You cannot approve or change your own learning team account.');
+      if (input.role === 'admin' || input.requestedRole === 'admin' || input.role === 'learning_director' && actor.role !== 'admin') fail(403, 'Only an administrator can appoint a Projects & Learning director.');
+      if (!['pending', 'approved', 'rejected', 'suspended'].includes(input.status)) fail(400, 'Invalid role or status.');
+      const nextRole = actor.role === 'admin' && input.role === 'learning_director' ? 'learning_director' : 'learning_team';
+      if (actor.role === 'learning_director' && (user.role === 'learning_director' || nextRole === 'learning_director')) fail(403, 'Only an administrator can approve or create a director.');
+      Object.assign(user, { status: input.status, role: nextRole, requestedRole: 'learning_team', reviewNote: clean(input.reviewNote), reviewedAt: new Date().toISOString() });
+      audit(actor, `Updated learning team account ${user.name}: ${user.role}, ${user.status}`);
+    }); broadcast(); return json(res, { success: true });
+  }
   if (route === '/api/admin/reset-password' && method === 'POST') {
-    const admin = authorize(req, 'admin'), input = await body(req), token = crypto.randomBytes(32).toString('hex');
+    const admin = requireAdminRoute(req, method, route), input = await body(req), token = crypto.randomBytes(32).toString('hex');
     await mutate(() => { const user = db.users.find(u => u.id === input.id); if (!user || user.role === 'admin') fail(400, 'Choose a member account.'); user.passwordReset = { token: digest(token), expires: Date.now() + 3600000 }; audit(admin, 'Created password reset link for ' + user.email); });
     return json(res, { url: '/login.html?reset=' + token });
   }
@@ -407,9 +521,10 @@ async function api(req, res, url) {
     return json(res, { success: true });
   }
   if (route === '/api/admin/users' && method === 'PATCH') {
-    const admin = authorize(req, 'admin'), input = await body(req);
+    const admin = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
       const user = db.users.find(u => u.id === input.id); if (!user) fail(404, 'Account not found.'); if (user.role === 'admin') fail(400, 'Administrator accounts cannot be changed here.');
+      if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(400, 'Review learning team accounts from the Projects & Learning approvals.');
       if (!['pending', 'approved', 'rejected', 'suspended'].includes(input.status) || !['student', 'member', 'ambassador'].includes(input.role)) fail(400, 'Invalid role or status.');
       Object.assign(user, { status: input.status, role: input.role, reviewNote: clean(input.reviewNote), reviewedAt: new Date().toISOString() }); audit(admin, `Updated account ${user.email}: ${user.role}, ${user.status}`);
       if (user.ambassadorApplication?.status === 'pending' && input.applicationDecision) {
@@ -484,11 +599,11 @@ async function api(req, res, url) {
     return json(res, { success: true, message, emailStatus: delivery.status }, 201);
   }
   if (route === '/api/admin/webinar-registrations' && method === 'GET') {
-    authorize(req, 'admin');
+    requireAdminRoute(req, method, route);
     return json(res, { registrations: db.webinarRegistrations || [] });
   }
   if (route === '/api/admin/webinar-registrations.csv' && method === 'GET') {
-    authorize(req, 'admin');
+    requireAdminRoute(req, method, route);
     const rows = db.webinarRegistrations || [];
     const escapeCell = value => {
       let text = String(value ?? '');
@@ -513,12 +628,12 @@ async function api(req, res, url) {
     }); return json(res, accepted ? { success: true } : { error: 'Please wait before sending another message.' }, accepted ? 201 : 429);
   }
   if (route === '/api/admin/inquiry' && method === 'PATCH') {
-    const user = authorize(req, 'admin'), input = await body(req);
+    const user = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => { const inquiry = db.inquiries.find(i => i.id === input.id); if (!inquiry) fail(404, 'Inquiry not found.'); inquiry.status = input.status === 'resolved' ? 'resolved' : 'new'; audit(user, 'Updated inquiry status'); }); return json(res, { success: true });
   }
-  if (route === '/api/member' && method === 'GET') { const user = authorize(req); return json(res, { user: publicUser(user), stateRevision: db.stateRevision || 0, registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions: db.contributions.filter(c => c.userId === user.id), tasks: taskEligible(user) ? (db.tasks || []).filter(t => t.assigneeId === user.id) : [], coursework: (db.coursework || []).filter(a => a.userId === user.id).map(learningProjects.publicAssignment), learning: (db.learning || []).filter(p => p.userId === user.id), applicationDrafts: (db.applicationDrafts || []).filter(p => p.userId === user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
+  if (route === '/api/member' && method === 'GET') { const user = authorize(req); if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team portal.'); return json(res, { user: publicUser(user), stateRevision: db.stateRevision || 0, registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions: db.contributions.filter(c => c.userId === user.id), tasks: taskEligible(user) ? (db.tasks || []).filter(t => t.assigneeId === user.id) : [], coursework: (db.coursework || []).filter(a => a.userId === user.id).map(learningProjects.publicAssignment), learning: (db.learning || []).filter(p => p.userId === user.id), applicationDrafts: (db.applicationDrafts || []).filter(p => p.userId === user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
   if (route === '/api/admin/tasks' && ['POST', 'PUT', 'DELETE'].includes(method)) {
-    const admin = authorize(req, 'admin'), input = await body(req);
+    const admin = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
       db.tasks ||= []; const existing = db.tasks.find(t => t.id === input.id);
       if (method !== 'POST' && !existing) fail(404, 'Task not found.');
@@ -541,7 +656,7 @@ async function api(req, res, url) {
     await mutate(() => { db.learning ||= []; db.learning = db.learning.filter(p => !(p.userId === user.id && p.stepId === String(input.id))); if (input.completed) db.learning.push({ userId: user.id, stepId: String(input.id), completedAt: new Date().toISOString() }); }); return json(res, { success: true });
   }
   if (route === '/api/admin/coursework' && ['POST', 'PATCH'].includes(method)) {
-    const admin = authorize(req, 'admin'), input = await body(req);
+    const admin = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
       db.coursework ||= [];
       if (method === 'POST') {
@@ -555,6 +670,13 @@ async function api(req, res, url) {
         audit(admin, 'Assigned learning project ' + course.title + ' to ' + student.email); return;
       }
       const assignment = db.coursework.find(a => a.id === input.id); if (!assignment) fail(404, 'Project assignment not found.');
+      if (input.action === 'remark' || (!input.status && !input.action && Object.hasOwn(input, 'reviewNote'))) {
+        assignment.reviewNote = clean(input.reviewNote, 5000); assignment.remarkedAt = new Date().toISOString(); assignment.remarkedBy = admin.id; assignment.remarkedByName = admin.name;
+        audit(admin, 'Wrote a remark on student submission: ' + assignment.title); return;
+      }
+      if (admin.role === 'learning_team' && (input.action || ['approved', 'rejected', 'changes-requested'].includes(input.status))) fail(403, 'Learning team members cannot approve or reject student submissions.');
+      if (['approved', 'rejected', 'changes-requested'].includes(input.status) && !permissions.can(admin, 'coursework.decide')) fail(403, 'You do not have permission to approve or reject student submissions.');
+      if (input.action && !permissions.can(admin, 'coursework.manage')) fail(403, 'Administrator access required.');
       if (input.action === 'revoke') { assignment.access = 'revoked'; audit(admin, 'Revoked project access: ' + assignment.title); return; }
       if (input.action === 'certificate') {
         const student = db.users.find(u => u.id === assignment.userId);
@@ -572,7 +694,7 @@ async function api(req, res, url) {
       if (['changes-requested', 'rejected'].includes(reviewStatus) && input.aiWrittenReport !== true && !clean(input.reviewNote)) fail(400, 'Explain the changes the student should make.');
       assignment.status = reviewStatus; assignment.aiWrittenReport = input.aiWrittenReport === true; assignment.marks = assignment.aiWrittenReport ? 0 : null; assignment.reviewNote = clean(input.reviewNote, 5000) || (assignment.aiWrittenReport ? 'Report rejected: AI-written reports receive zero marks and no certificate or award.' : ''); assignment.reviewedAt = new Date().toISOString(); assignment.reviewedBy = admin.id;
       if (reviewStatus !== 'approved') assignment.certificate = null;
-      audit(admin, 'Reviewed learning project: ' + assignment.title);
+      audit(admin, (['approved', 'rejected'].includes(reviewStatus) ? 'Reviewed' : 'Updated') + ' learning project: ' + assignment.title);
     }); broadcast(); return json(res, { success: true }, method === 'POST' ? 201 : 200);
   }
   if (route === '/api/member/coursework' && method === 'POST') {
@@ -623,7 +745,7 @@ async function api(req, res, url) {
     await mutate(() => db.contributions.unshift({ id: crypto.randomUUID(), userId: user.id, name: user.name, title, description, link, projectLink, reportLink, status: 'pending', reviewNote: '', date: new Date().toISOString() })); return json(res, { success: true }, 201);
   }
   if (route === '/api/admin/contribution' && method === 'PATCH') {
-    const admin = authorize(req, 'admin'), input = await body(req);
+    const admin = requireAdminRoute(req, method, route), input = await body(req);
     if (!['pending', 'approved', 'rejected'].includes(input.status)) fail(400, 'Invalid review status.');
     await mutate(() => { const c = db.contributions.find(c => c.id === input.id); if (!c) fail(404, 'Contribution not found.'); c.aiWrittenReport = input.aiWrittenReport === true; c.marks = c.aiWrittenReport ? 0 : null; c.status = c.aiWrittenReport ? 'rejected' : input.status; c.reviewNote = clean(input.reviewNote) || (c.aiWrittenReport ? 'Report rejected: AI-written reports receive zero marks and no award.' : ''); audit(admin, 'Reviewed contribution: ' + c.title); }); broadcast(); return json(res, { success: true });
   }
@@ -655,11 +777,11 @@ async function api(req, res, url) {
     await mutate(() => db.activities.unshift({ id: crypto.randomUUID(), userId: user.id, name: user.name, university: user.profile?.university || '', title, description, date: input.date, attendees: Math.max(0, Math.min(100000, Number(input.attendees) || 0)), link: clean(input.link), status: 'pending', reviewNote: '' })); return json(res, { success: true }, 201);
   }
   if (route === '/api/admin/activity' && method === 'PATCH') {
-    const user = authorize(req, 'admin'), input = await body(req); if (!['approved', 'rejected', 'pending'].includes(input.status)) fail(400, 'Invalid review status.');
+    const user = requireAdminRoute(req, method, route), input = await body(req); if (!['approved', 'rejected', 'pending'].includes(input.status)) fail(400, 'Invalid review status.');
     await mutate(() => { const activity = db.activities.find(a => a.id === input.id); if (!activity) fail(404, 'Activity not found.'); activity.status = input.status; activity.reviewNote = clean(input.reviewNote); audit(user, `Reviewed activity: ${activity.title}`); }); broadcast(); return json(res, { success: true });
   }
   if (route === '/api/upload-file' && method === 'POST') {
-    const user = authorize(req, 'admin'), input = await body(req), ext = path.extname(clean(input.fileName, 150)).toLowerCase();
+    const user = requireAdminRoute(req, method, route), input = await body(req), ext = path.extname(clean(input.fileName, 150)).toLowerCase();
     if (!['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf', '.zip', '.docx', '.pptx', '.csv', '.ipynb', '.txt'].includes(ext)) fail(400, 'Unsupported file type.');
     const file = Buffer.from(String(input.fileData || '').split(',').pop(), 'base64'); if (!file.length || file.length > 10 * 1024 * 1024) fail(400, 'Choose a file up to 10 MB.');
     const signatures = { '.png': '89504e470d0a1a0a', '.jpg': 'ffd8ff', '.jpeg': 'ffd8ff', '.gif': '47494638', '.pdf': '25504446', '.zip': '504b', '.docx': '504b', '.pptx': '504b', '.webp': '52494646' };
@@ -668,6 +790,7 @@ async function api(req, res, url) {
     const upload = { url: '/uploads/' + name, fileName: clean(input.fileName, 150), fileSize: `${(file.length / 1024).toFixed(1)} KB`, public: input.public === true, date: new Date().toISOString() };
     await mutate(() => { db.uploads.unshift(upload); audit(user, 'Uploaded ' + upload.fileName); }); return json(res, { success: true, ...upload }, 201);
   }
+  if (route.startsWith('/api/admin/') && !['/api/admin/login', '/api/admin/logout'].includes(route)) { requireAdminRoute(req, method, route); fail(404, 'Endpoint not found.'); }
   fail(404, 'Endpoint not found.');
 }
 const MIME = { '.woff2': 'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' }, fileCache = new Map();
@@ -676,6 +799,7 @@ async function serve(req, res, url) {
   if (route === '/' || route === '') route = '/index.html';
   if (['/admin.html', '/admin/', '/admin-login.html', '/build', '/build.html', '/admin/index.html'].includes(route)) fail(404, 'Page not found.');
   if (route === '/admin') { route = '/private-admin.html'; res.setHeader('Cache-Control', 'no-store'); }
+  if (route === '/team' || route === '/team/') { route = '/team.html'; res.setHeader('Cache-Control', 'no-store'); }
   if (!path.extname(route)) route += '.html'; let file;
   if (route === '/membership.html') route = '/opportunities.html';
   const preview = url.searchParams.has('edit') && currentUser(req)?.role === 'admin';
@@ -686,7 +810,9 @@ async function serve(req, res, url) {
     const user = currentUser(req), refs = collections.flatMap(k => db.content.collections[k]).filter(r => r.fileUrl === route), uploaded = db.uploads.find(u => u.url === route);
     const certificates = (db.coursework || []).filter(a => a.certificate?.sourceUrl === route);
     if ((certificates.length || uploaded?.certificateRecipientId) && user?.role !== 'admin' && !certificates.some(a => a.userId === user?.id && a.status === 'approved' && a.access === 'assigned' && learningProjects.memberEligible(user))) fail(403, 'This certificate belongs to its recipient.');
-    const allowed = user?.status === 'approved' || (refs.length ? refs.every(r => r.requiresAuth === false) : uploaded?.public === true);
+    const publicFile = uploaded?.public === true || (refs.length ? refs.every(r => r.requiresAuth === false) : false);
+    const learningViewer = permissions.isLearningRole(user?.role);
+    const allowed = publicFile || user?.status === 'approved' || (learningViewer && permissions.can(user, 'uploads.download'));
     if (!allowed) fail(403, 'Approved membership is required to download this file.');
     file = uploaded ? path.join(DATA, 'uploads', name) : path.join(ROOT, 'uploads', name); res.setHeader('Cache-Control', 'private, no-store');
     if (uploaded && storage) {
@@ -698,7 +824,7 @@ async function serve(req, res, url) {
     if (!/\.(png|jpe?g|gif|webp)$/i.test(name)) res.setHeader('Content-Disposition', 'attachment');
   } else {
     const routes = Object.fromEntries(pages.map(p => ['/' + p + '.html', (['login', 'student-dashboard', 'member-dashboard', 'ambassador-dashboard'].includes(p) ? 'accounts/' : 'website/pages/') + (['student-dashboard', 'ambassador-dashboard'].includes(p) ? 'member-dashboard' : p) + '.html']));
-    Object.assign(routes, { '/private-admin.html': 'admin/index.html', '/app.js': 'website/scripts/app.js', '/content.js': 'website/scripts/content.js', '/style.css': 'website/styles/base.css', '/portal.js': 'admin/portal.js', '/portal.css': 'admin/portal.css' });
+    Object.assign(routes, { '/private-admin.html': 'admin/index.html', '/team.html': 'accounts/team.html', '/app.js': 'website/scripts/app.js', '/content.js': 'website/scripts/content.js', '/style.css': 'website/styles/base.css', '/portal.js': 'admin/portal.js', '/portal.css': 'admin/portal.css' });
     if (url.pathname !== '/admin') delete routes['/private-admin.html'];
     for (const asset of ['robots.txt', 'sitemap.xml', 'assets/manifest.webmanifest', 'assets/dss-og.svg', 'assets/dss-mark.svg', 'assets/webinar-poster.jpeg', 'assets/fonts/inter-latin.woff2', 'accounts/workspace.css', 'website/styles/blueprint.css', 'website/styles/page-motion.css', 'website/scripts/page-motion.js', 'website/scripts/student-experience.js', 'website/scripts/learning-studio.js', 'website/scripts/model-arcade.js', 'website/scripts/arcade.js', 'website/scripts/arcade-404.js', 'website/scripts/verification.js', 'website/styles/model-arcade.css', 'website/styles/learning-studio.css', 'website/styles/student-experience.css', 'website/styles/webinar.css', 'website/scripts/webinar.js', 'website/scripts/webinar-popup.js', 'website/scripts/catalog.js', 'website/scripts/data-surface.js', 'assets/tailwind.css', 'assets/lucide.js', 'website/styles/society.css', 'website/styles/identity.css', 'website/scripts/identity.js', 'website/scripts/background.js', 'website/scripts/banners.js', 'website/scripts/society.js', 'website/scripts/editor-bridge.js', 'admin/editor.js', 'admin/banners.js']) routes['/' + asset] = asset;
     if (/^\/assets\/certificates\/[a-zA-Z0-9_-]+\.(png|pdf)$/.test(route)) routes[route] = route.slice(1);
@@ -738,15 +864,21 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const handle = async () => {
       if (auth.enabled && ['/auth/login', '/auth/signup', '/auth/google', '/callback'].includes(url.pathname)) {
-        if (await auth.route(req, res, url, async (identity, isAdmin) => {
+        if (await auth.route(req, res, url, async (identity, isAdmin, returnTo) => {
           let user;
           await mutate(() => {
             const address = email(identity.email);
             user = db.users.find(u => u.workosId === identity.id) || db.users.find(u => u.email === address && !u.workosId);
             if (user?.role === 'admin' && !isAdmin) fail(403, 'This account is not an authorized administrator.');
-            if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'student', status: 'approved', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
+            if (returnTo === '/team') {
+              if (user && !permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(403, 'This account cannot use the Projects & Learning team sign-in.');
+              if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'learning_team', requestedRole: 'learning_team', status: 'pending', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); audit(user, 'Requested Projects & Learning team access'); }
+            } else {
+              if (user && (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team')) fail(403, 'Use the Projects & Learning team sign-in at /team.');
+              if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'student', status: 'approved', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
+            }
             user.workosId = identity.id;
-            if (isAdmin) { user.role = 'admin'; user.status = 'approved'; }
+            if (isAdmin && returnTo !== '/team') { user.role = 'admin'; user.status = 'approved'; }
           });
           return user;
         })) return;
