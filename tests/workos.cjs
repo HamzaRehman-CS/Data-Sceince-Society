@@ -9,6 +9,11 @@ test('WorkOS callbacks require browser-bound state, verified email, and an expli
  let bad=response();await auth.route({method:'GET',headers:{cookie}},bad,new URL('http://localhost:3000/callback?state=wrong&code=code'),()=>{saved++});assert.equal(exchanges,0);assert.equal(saved,0);
  let good=response();await auth.route({method:'GET',headers:{cookie}},good,new URL('http://localhost:3000/callback?state='+state+'&code=code'),async(user,isAdmin)=>{saved++;assert.equal(isAdmin,false);return{role:'student'}});assert.equal(exchanges,1);assert.equal(saved,1);assert.equal(good.headers.Location,'http://localhost:3000/member-dashboard.html');
  sdk.userManagement.authenticateWithCode=async()=>({sealedSession:'sealed',user:{email:'learner@example.test',emailVerified:false}});let unverified=response();await auth.route({method:'GET',headers:{cookie}},unverified,new URL('http://localhost:3000/callback?state='+state+'&code=code'),()=>{saved++});assert.equal(saved,1);
+ sdk.userManagement.authenticateWithCode=async()=>{exchanges++;return{sealedSession:'sealed-team',user:{id:'user_team',email:'team@example.test',emailVerified:true,firstName:'Team',lastName:'Person'}}};
+ let teamStart=response();await auth.route({method:'GET',headers:{}},teamStart,new URL('http://localhost:3000/auth/signup?returnTo=/team'),()=>{});
+ const teamState=new URL(teamStart.headers.Location).searchParams.get('state');const teamCookie=teamStart.headers['Set-Cookie'][0].split(';')[0];
+ let teamDone=response();await auth.route({method:'GET',headers:{cookie:teamCookie}},teamDone,new URL('http://localhost:3000/callback?state='+teamState+'&code=code'),async(user,isAdmin,returnTo)=>{saved++;assert.equal(returnTo,'/team');assert.equal(user.email,'team@example.test');return{role:'team_member',status:'incomplete'}});
+ assert.equal(teamDone.headers.Location,'http://localhost:3000/team');
 });
 test('a damaged sealed cookie clears the session instead of failing the website request',async()=>{
  const auth=createAuth({env:{WORKOS_API_KEY:'sk_test_fake',WORKOS_CLIENT_ID:'client_test',WORKOS_COOKIE_PASSWORD:'x'.repeat(32)},client:{userManagement:{loadSealedSession(){throw new Error('Invalid session')}}}});

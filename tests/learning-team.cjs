@@ -9,7 +9,7 @@ test('projects and learning team roles, approval workflow and admin isolation', 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dss-learning-team-'));
   let child, base, setup;
   async function start() {
-    child = spawn(process.execPath, ['backend.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, DATABASE_URL: '', WORKOS_API_KEY: '', WORKOS_CLIENT_ID: '', ADMIN_USERNAME: '', ADMIN_PASSWORD_HASH: '', VERCEL: '', NODE_ENV: 'test', DSS_MANUAL_SETUP: '1', PORT: '0', DSS_DATA_DIR: dir }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['backend.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, DATABASE_URL: '', WORKOS_API_KEY: '', WORKOS_CLIENT_ID: '', ADMIN_USERNAME: '', ADMIN_PASSWORD_HASH: '', VERCEL: '', NODE_ENV: 'test', DSS_MANUAL_SETUP: '1', DSS_TEAM_MAIL_CAPTURE: '1', PORT: '0', DSS_DATA_DIR: dir }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     await new Promise((resolve, reject) => { let out = ''; child.stdout.on('data', data => { out += data; const match = /DSS website: (http:\/\/localhost:\d+)/.exec(out); if (match) { base = match[1]; resolve(); } }); child.once('error', reject); child.once('exit', code => { if (code) reject(new Error('Server exited ' + code)); }); });
     if (fs.existsSync(path.join(dir, 'setup-token'))) setup = fs.readFileSync(path.join(dir, 'setup-token'), 'utf8');
   }
@@ -17,7 +17,9 @@ test('projects and learning team roles, approval workflow and admin isolation', 
   function client() {
     return { cookie: '', async request(url, method = 'GET', data) {
       const response = await fetch(base + url, { method, headers: { Cookie: this.cookie, ...(data === undefined ? {} : { 'Content-Type': 'application/json', Origin: base }) }, body: data === undefined ? undefined : JSON.stringify(data), redirect: 'manual' });
-      if (response.headers.get('set-cookie')) this.cookie = response.headers.get('set-cookie').split(';')[0];
+      const cookies = response.headers.getSetCookie?.() || [];
+      if (cookies.length) this.cookie = cookies.map(value => value.split(';')[0]).join('; ');
+      else if (response.headers.get('set-cookie')) this.cookie = response.headers.get('set-cookie').split(';')[0];
       const text = await response.text(); let value; try { value = JSON.parse(text); } catch { value = text; }
       return { status: response.status, value };
     } };
@@ -44,9 +46,17 @@ test('projects and learning team roles, approval workflow and admin isolation', 
     assert.equal((await guest.request('/team')).status, 200);
     assert.equal((await admin.request('/api/auth/setup', 'POST', { token: setup, name: 'Site Owner', email: 'owner@example.test', password: 'Owner-password-123' })).status, 200);
     assert.equal((await member.request('/api/auth/register', 'POST', { name: 'Normal Member', email: 'member@example.test', password: 'Member-password-123' })).status, 201);
-    assert.equal((await team.request('/api/team/register', 'POST', { name: 'Team Member', email: 'team@example.test', password: 'Team-password-123', role: 'learning_director' })).status, 403);
-    assert.equal((await team.request('/api/team/register', 'POST', { name: 'Team Member', email: 'team@example.test', password: 'Team-password-123', role: 'admin' })).status, 403);
-    assert.equal((await team.request('/api/team/register', 'POST', { name: 'Team Member', email: 'team@example.test', password: 'Team-password-123' })).status, 201);
+    const requestAccess = async (client, person) => {
+      assert.equal((await client.request('/api/team/code', 'POST', { email: person.email })).status, 200);
+      const code = JSON.parse(fs.readFileSync(path.join(dir, 'team-mail.json'), 'utf8'))[person.email].code;
+      const verified = await client.request('/api/team/verify', 'POST', { email: person.email, code });
+      assert.equal(verified.status, 200);
+      return client.request('/api/team/register', 'POST', { ...person, ticket: verified.value.ticket, confirmPassword: person.password, phone: person.phone || '03001234567', team: person.team || 'projects-platform', teamRole: person.teamRole || 'member' });
+    };
+    assert.equal((await team.request('/api/team/register', 'POST', { name: 'Team Member', email: 'team@example.test', password: 'Team-password-123', confirmPassword: 'Team-password-123', phone: '03001234567', team: 'projects-platform', teamRole: 'member', role: 'admin', ticket: 'nope' })).status, 403);
+    assert.equal((await requestAccess(team, { name: 'Team Member', email: 'team@example.test', password: 'Team-password-123' })).status, 201);
+    assert.equal((await team.request('/api/auth/me')).value.user, null);
+    assert.equal((await team.request('/api/team/login', 'POST', { email: 'team@example.test', password: 'Team-password-123' })).status, 200);
     assert.equal((await team.request('/api/auth/me')).value.user.role, 'learning_team');
     assert.equal((await team.request('/api/auth/me')).value.user.status, 'pending');
     assert.equal((await team.request('/api/admin/overview')).status, 403);
@@ -55,7 +65,8 @@ test('projects and learning team roles, approval workflow and admin isolation', 
     const pendingId = (await team.request('/api/auth/me')).value.user.id;
     assert.equal((await admin.request('/api/admin/learning-accounts', 'PATCH', { id: pendingId, status: 'approved', role: 'learning_team' })).status, 200);
     assert.equal((await team.request('/api/team/login', 'POST', { email: 'team@example.test', password: 'Team-password-123' })).status, 200);
-    assert.equal((await director.request('/api/team/register', 'POST', { name: 'Team Director', email: 'director@example.test', password: 'Director-password-123' })).status, 201);
+    assert.equal((await requestAccess(director, { name: 'Team Director', email: 'director@example.test', password: 'Director-password-123' })).status, 201);
+    assert.equal((await director.request('/api/team/login', 'POST', { email: 'director@example.test', password: 'Director-password-123' })).status, 200);
     const directorId = (await director.request('/api/auth/me')).value.user.id;
     assert.equal((await team.request('/api/admin/learning-accounts', 'PATCH', { id: directorId, status: 'approved', role: 'learning_director' })).status, 403);
     assert.equal((await admin.request('/api/admin/learning-accounts', 'PATCH', { id: directorId, status: 'approved', role: 'learning_director' })).status, 200);
