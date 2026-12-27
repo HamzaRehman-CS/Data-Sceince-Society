@@ -4,7 +4,7 @@
   const h = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pretty = key => key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
   const api = async (url, method = 'GET', data) => {
-    const response = await fetch(url, { method, credentials: 'same-origin', headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data) });
+    const portal = document.body?.dataset?.portal, response = await fetch(url, { method, credentials: 'same-origin', headers: { ...(portal === 'admin' || portal === 'team' ? { 'X-DSS-Portal': portal } : {}), ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: data === undefined ? undefined : JSON.stringify(data) });
     const result = await response.json(); if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed.'), { status: response.status }); return result;
   };
   function toast(message, error = false) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); } el.className = 'toast' + (error ? ' error' : ''); el.textContent = message; el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 5500); }
@@ -234,31 +234,84 @@
       } catch (error) { form.querySelector('.feedback').textContent = error.message; } finally { button.disabled = false; }
     };
   }
+  const teamNames = { 'platform-development': 'Platform & Development Team', 'pr-communication': 'PR & Communication Team', 'event-media': 'Event Management & Media Team', 'projects-platform': 'Projects & Platform Team' };
   const learningStaff = () => ['learning_team', 'learning_director'].includes(auth?.user?.role);
+  const teamAccount = () => learningStaff() || ['team_member', 'team_director'].includes(auth?.user?.role);
   const canApproveLearning = () => ['admin', 'learning_director'].includes(auth?.user?.role);
-  function teamLogin() {
-    const workos = auth.authProvider === 'workos' || auth.authProvider === 'unconfigured';
+  const teamLabel = user => teamNames[user?.team] || (learningStaff() ? 'Projects & Platform Team' : 'Team');
+  const workosTeam = () => auth.authProvider === 'workos' || auth.teamWorkosPreview;
+  function teamWorkosForm() {
+    const user = auth.user || {};
+    $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<p class="eyebrow">Community teams</p><h2>Request access</h2><p class="muted">Your email was verified by sign-in. Choose your team and role. Access starts only after approval.</p><form id="team-workos-form" class="fields">${field('name', user.name || '', { required: true, label: 'Name' })}<label class="field"><span>Email</span><input name="email" type="email" value="${h(user.email || '')}" readonly aria-label="Email"><small>Verified</small></label>${field('phone', user.phone || user.profile?.phone || '', { required: true, label: 'Phone number' })}<label class="field" hidden><span>Website</span><input name="website" tabindex="-1" autocomplete="off"></label><label class="field"><span>Team</span><select name="team" required aria-label="Team"><option value="">Choose a team</option>${Object.entries(teamNames).map(([id, name]) => `<option value="${h(id)}">${h(name)}</option>`).join('')}</select></label><label class="field"><span>Role</span><select name="teamRole" required aria-label="Role"><option value="">Choose a role</option><option value="director">Director</option><option value="member">Member</option></select></label><p class="feedback" role="alert"></p><button class="btn primary" type="submit">Send request</button></form><p>${btn('Sign out', 'logout')}</p></div></main>`;
+    const form = $('#team-workos-form');
+    form.onsubmit = async event => {
+      event.preventDefault(); const button = form.querySelector('[type=submit]'); button.disabled = true;
+      try {
+        const data = values(form), name = String(data.name || '').trim(), phone = String(data.phone || '').trim(), digits = phone.replace(/\D/g, '');
+        if (name.length < 2 || name.length > 100 || /https?:\/\/|www\./i.test(name)) throw Error('Enter a name of 2 to 100 characters without links.');
+        if (!/^[+\d\s-]{10,24}$/.test(phone) || digits.length < 10 || digits.length > 15) throw Error('Enter a phone number with 10 to 15 digits.');
+        if (!teamNames[data.team] || !['director', 'member'].includes(data.teamRole)) throw Error('Choose a listed team and either Director or Member.');
+        const result = await api('/api/team/request', 'POST', { name, phone, team: data.team, teamRole: data.teamRole, website: data.website || '' });
+        $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Thank you</h1><p>${h(result.message || 'Thank you. Your request has been sent. You will be able to sign in once it is approved.')}</p>${btn('Sign out', 'logout', '', 'primary')}</div></main>`;
+      } catch (error) { form.querySelector('.feedback').textContent = error.message; button.disabled = false; }
+    };
+  }
+  function teamStatusScreen() {
+    const user = auth.user;
+    const again = workosTeam() && user.status === 'rejected' ? btn('Request access', 'team-rerequest', '', 'primary') : '';
+    const other = user.status === 'suspended' ? '' : btn('Request access with a different email', 'team-other-email');
+    $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>${user.status === 'rejected' ? 'Request not approved' : user.status === 'suspended' ? 'Access suspended' : 'Waiting for approval'}</h1><p>Your ${h(teamLabel(user))} request is ${h(user.status)}.</p>${user.reviewNote ? `<div class="note">${h(user.reviewNote)}</div>` : '<p class="muted">A director or administrator must approve it before you can open the portal.</p>'}${user.status === 'suspended' ? '<p class="muted">A suspended account cannot send a new request.</p>' : ''}<div class="toolbar">${btn('Sign out', 'logout', '', 'primary')}${again}${other}</div></div></main>`;
+  }
+  function teamLogin(requestMode = false) {
+    const workos = auth.authProvider === 'workos' || auth.authProvider === 'unconfigured' || auth.teamWorkosPreview;
     if (workos) {
-      const available = auth.authProvider === 'workos';
-      $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<p class="eyebrow">Projects & Learning team</p><h1>Team sign in</h1><p class="muted">This page is only for the Projects & Learning team. Society members should use the normal sign-in.</p>${available ? `<p><a class="btn primary" href="/auth/login?returnTo=/team">Sign in with WorkOS</a> <a class="btn" href="/auth/signup?returnTo=/team">Request team access</a></p>` : '<p class="feedback" role="alert">Sign-in is not configured.</p>'}<p style="margin-top:24px"><a href="/">Back to the website</a> · <a href="login.html">Member sign in</a></p></div></main>`;
+      const preview = !!auth.teamWorkosPreview && auth.authProvider !== 'workos';
+      const available = auth.authProvider === 'workos' || preview;
+      const previewEmail = auth.teamPreviewEmail || '';
+      const previewHref = previewEmail ? '/team/preview-signin?email=' + encodeURIComponent(previewEmail) : '';
+      const signIn = preview ? previewHref : '/auth/login?returnTo=/team';
+      const request = preview ? previewHref : '/auth/signup?returnTo=/team';
+      $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<p class="eyebrow">Community teams</p><h1>Team sign in</h1><p class="muted">This page is for community teams. Society members should use the normal sign-in.</p>${available && (!preview || previewHref) ? `<p><a class="btn primary" href="${signIn}">Sign in</a> <a class="btn" href="${request}">Request access</a></p>` : preview ? '<p class="feedback" role="alert">Open the preview sign-in URL with an email ending in @example.test.</p>' : '<p class="feedback" role="alert">Sign-in is not configured.</p>'}<p style="margin-top:24px"><a href="/">Back to the website</a> · <a href="login.html">Member sign in</a></p></div></main>`;
       return;
     }
-    $('#app').innerHTML = `<div class="auth-layout"><section class="auth-story">${brand}<div><p class="eyebrow">Projects & Learning team</p><h1>Build the pathway.<br>Review the work.</h1><p>Team members can draft projects and courses. A director or administrator approves what students see.</p></div></section><main class="auth-form"><div class="auth-card">${brand}<p class="eyebrow">Projects & Learning team</p><h2>Sign in or request access</h2><p class="muted">Use your own email and password. New accounts wait for approval. You cannot choose a director or administrator role here.</p><form id="team-login-form" class="fields">${field('name', '', { label: 'Full name (for a new request)' })}${field('email', '', { type: 'email', required: true, label: 'Email address' })}${field('password', '', { type: 'password', required: true, current: true, label: 'Password' })}<p class="feedback" role="alert"></p><button class="btn primary" type="submit" name="mode" value="login">Sign in</button><button class="btn" type="submit" name="mode" value="signup">Request team access</button></form><p class="muted" style="margin-top:24px;font-size:.85rem">Society member? <a href="login.html">Use the normal sign-in</a></p></div></main></div>`;
-    $('#team-login-form').onsubmit = async event => {
-      event.preventDefault(); const form = event.target, button = event.submitter, mode = button?.value || 'login';
-      form.querySelectorAll('button').forEach(b => b.disabled = true);
+    if (!requestMode) {
+      $('#app').innerHTML = `<div class="auth-layout"><section class="auth-story">${brand}<div><p class="eyebrow">Community teams</p><h1>Sign in to your team.</h1><p>Approved members and directors open their team portal here.</p></div></section><main class="auth-form"><div class="auth-card">${brand}<p class="eyebrow">Community teams</p><h2>Team sign in</h2><form id="team-login-form" class="fields">${field('email', '', { type: 'email', required: true, label: 'Email address' })}${field('password', '', { type: 'password', required: true, current: true, label: 'Password' })}<p class="feedback" role="alert"></p><button class="btn primary" type="submit">Sign in</button></form><p style="margin-top:18px"><button class="btn" type="button" data-action="team-request">Request access</button></p><p class="muted" style="margin-top:24px;font-size:.85rem">Society member? <a href="login.html">Use the normal sign-in</a></p></div></main></div>`;
+      $('#team-login-form').onsubmit = async event => {
+        event.preventDefault(); const form = event.target, button = form.querySelector('button'); button.disabled = true;
+        try { await api('/api/team/login', 'POST', values(form)); location.replace('/team'); }
+        catch (error) { form.querySelector('.feedback').textContent = error.message; button.disabled = false; }
+      };
+      return;
+    }
+    $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<p class="eyebrow">Community teams</p><h2>Request access</h2><form id="team-request-form" class="fields">${field('name', '', { required: true, label: 'Name' })}${field('email', '', { type: 'email', required: true, label: 'Email' })}${field('phone', '', { required: true, label: 'Phone number' })}${field('password', '', { type: 'password', required: true, label: 'Password' })}${field('confirmPassword', '', { type: 'password', required: true, label: 'Retype password' })}<label class="field" hidden><span>Website</span><input name="website" tabindex="-1" autocomplete="off"></label><p><button class="btn" type="button" data-action="team-send-code">Send code to email</button></p><div id="team-code-box" hidden>${field('code', '', { label: 'Verification code' })}<button class="btn" type="button" data-action="team-verify-code">Verify code</button></div><label class="field"><span>Team</span><select name="team" required aria-label="Team"><option value="">Choose a team</option>${Object.entries(teamNames).map(([id, name]) => `<option value="${h(id)}">${h(name)}</option>`).join('')}</select></label><label class="field"><span>Role</span><select name="teamRole" required aria-label="Role"><option value="">Choose a role</option><option value="director">Director</option><option value="member">Member</option></select></label><p class="feedback" role="alert"></p><button class="btn primary" type="submit" disabled>Send request</button></form><p><button class="btn" type="button" data-action="team-back-login">Back to sign in</button></p></div></main>`;
+    const form = $('#team-request-form');
+    form.onsubmit = async event => {
+      event.preventDefault(); const button = form.querySelector('[type=submit]'); button.disabled = true;
       try {
-        if (mode === 'signup') { await api('/api/team/register', 'POST', values(form)); location.replace('/team'); }
-        else { await api('/api/team/login', 'POST', values(form)); location.replace('/team'); }
-      } catch (error) { form.querySelector('.feedback').textContent = error.message; } finally { form.querySelectorAll('button').forEach(b => b.disabled = false); }
+        const data = values(form), name = String(data.name || '').trim(), phone = String(data.phone || '').trim(), digits = phone.replace(/\D/g, '');
+        if (name.length < 2 || name.length > 100 || /https?:\/\/|www\./i.test(name)) throw Error('Enter a name of 2 to 100 characters without links.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || '').trim())) throw Error('Enter a valid email address.');
+        if (!/^[+\d\s-]{10,24}$/.test(phone) || digits.length < 10 || digits.length > 15) throw Error('Enter a phone number with 10 to 15 digits.');
+        if (String(data.password || '').length < 10 || !/[A-Za-z]/.test(data.password) || !/\d/.test(data.password)) throw Error('Use a password of at least 10 characters with a letter and a number.');
+        if (data.password !== data.confirmPassword) throw Error('The passwords do not match.');
+        if (!teamNames[data.team] || !['director', 'member'].includes(data.teamRole)) throw Error('Choose a listed team and either Director or Member.');
+        if (!form.dataset.ticket) throw Error('Verify your email before sending the request.');
+        const result = await api('/api/team/register', 'POST', { ...data, ticket: form.dataset.ticket || '' });
+        $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Thank you</h1><p>${h(result.message || 'Thank you. Your request has been sent. You will be able to sign in once it is approved.')}</p>${btn('Back to sign in', 'team-back-login', '', 'primary')}</div></main>`;
+      } catch (error) { form.querySelector('.feedback').textContent = error.message; button.disabled = !form.dataset.ticket; }
     };
   }
   function learningShell() {
     const tabs = { overview: 'Overview', projects: 'Projects & courses', submissions: 'Student submissions' };
     if (canApproveLearning()) tabs.approvals = 'Pending approval';
-    $('#app').innerHTML = `<aside class="sidebar">${brand}<nav aria-label="Projects and Learning team">${Object.entries(tabs).map(([key, name]) => `<button data-tab="${key}" class="${key === active ? 'active' : ''}">${name}</button>`).join('')}</nav><div class="side-bottom"><p>Projects & Learning team<br><small>${h(auth.user.name)} · ${h(auth.user.role === 'learning_director' ? 'Director' : 'Team member')}</small></p><a href="index.html" target="_blank">View live website</a></div></aside><div class="workspace"><header class="topbar"><div><strong>Projects & Learning team</strong><small id="save-state">${auth.user.role === 'learning_team' ? 'Changes wait for approval' : 'Director changes can be published'}</small></div><div class="toolbar">${btn('Save projects', 'save-learning', '', 'primary')}${auth.user.role === 'learning_director' ? btn('Publish approved projects', 'publish-learning') : ''}${btn('Sign out', 'logout')}</div></header><main class="main" id="main"></main></div>`;
+    $('#app').innerHTML = `<aside class="sidebar">${brand}<nav aria-label="Projects and Platform team">${Object.entries(tabs).map(([key, name]) => `<button data-tab="${key}" class="${key === active ? 'active' : ''}">${name}</button>`).join('')}</nav><div class="side-bottom"><p>Projects & Platform Team<br><small>${h(auth.user.name)} · ${h(auth.user.role === 'learning_director' ? 'Director' : 'Member')}</small></p><a href="index.html" target="_blank">View live website</a></div></aside><div class="workspace"><header class="topbar"><div><strong>Projects & Platform Team</strong><small id="save-state">${auth.user.role === 'learning_team' ? 'Changes wait for approval' : 'Director changes can be published'}</small></div><div class="toolbar">${btn('Save projects', 'save-learning', '', 'primary')}${auth.user.role === 'learning_director' ? btn('Publish approved projects', 'publish-learning') : ''}${btn('Sign out', 'logout')}</div></header><main class="main" id="main"></main></div>`;
     if (!tabs[active]) active = 'overview';
     renderAdmin();
+  }
+  function basicTeamShell(portal) {
+    const director = auth.user.role === 'team_director' || auth.user.teamRole === 'director';
+    const requests = portal.requests || [];
+    $('#app').innerHTML = `<main class="member-main"><section class="panel"><p class="eyebrow">${h(portal.teamName || teamLabel(auth.user))}</p><h1>Welcome, ${h(auth.user.name)}</h1><p>Team: ${h(portal.teamName || teamLabel(auth.user))}</p><p>Role: ${h(auth.user.teamRole === 'director' ? 'Director' : 'Member')}</p><p>Status: ${h(auth.user.status)}</p>${btn('Sign out', 'logout')}</section>${director ? `<section class="panel"><h2>Pending requests</h2>${requests.filter(u => u.status === 'pending').map(u => `<article class="row"><div><strong>${h(u.name)}</strong><small>${h(u.email)} · ${h(u.teamName || teamLabel(u))} · ${h(u.requestedTeamRole === 'director' ? 'Director' : 'Member')} · ${h(u.status)}</small>${u.reviewNote ? `<p>${h(u.reviewNote)}</p>` : ''}</div><div class="toolbar">${u.requestedTeamRole === 'director' ? '<small>Only an administrator can approve a director.</small>' : btn('Accept', 'approve-learning-account', 'data-id="' + h(u.id) + '"', 'small primary') + btn('Reject', 'reject-learning-account', 'data-id="' + h(u.id) + '"', 'small')}</div></article>`).join('') || empty('No pending requests for your team.')}</section>` : ''}</main>`;
   }
   function adminShell() {
     const tabs = { overview: 'Overview', pages: 'Page editor', collections: 'Content library', settings: 'Brand & settings', workspaces:'Role workspaces', applications:'Applications & questions', banners: 'Banners', members: 'Members & approvals', tasks:'Cabinet & tasks',projects:'Projects & courses', approvals:'Pending approval', activities: 'Ambassador reports', contributions:'Contributions', inbox: 'Contact inbox', webinar: 'Webinar registrations', media: 'Media library', history: 'History & backup', account: 'Account & security' };
@@ -486,8 +539,9 @@
     [model,overview]=await Promise.all([api('/api/admin/content'),api('/api/admin/overview')]);if($('#save-state'))$('#save-state').textContent=auth.user.role==='learning_team'?'Saved. Waiting for approval if this is a team change.':'Learning projects saved.';toast(auth.user.role==='learning_team'?'Saved. A director or administrator must approve this before it is public.':publish?'Published approved learning projects.':'Learning draft saved.');
   }
   function renderLearningApprovals(main){
-    const pending=overview.learningPending||[],accounts=(overview.learningAccounts||[]).filter(u=>u.status==='pending'||u.role==='learning_team'||u.role==='learning_director');
-    main.innerHTML=intro('Pending approval','Review project changes and learning team accounts. Approve makes a project live. Reject needs a remark and returns the change to the author.')+'<section class="panel"><h2>Project and course changes</h2>'+(pending.map(item=>'<article class="row"><div><strong>'+h(item.title)+'</strong> '+badge('pending approval')+'<small>'+h(item.pendingAction||'edit')+' · '+h(item.submittedByName||'Unknown')+' · '+h(item.submittedByRole||'')+' · '+(item.submittedAt?new Date(item.submittedAt).toLocaleString():'')+'</small></div><div class="toolbar">'+btn('Approve','approve-learning','data-id="'+h(item.id)+'"','small primary')+btn('Reject','reject-learning','data-id="'+h(item.id)+'"','small')+'</div></article>').join('')||empty('No project changes are waiting.'))+'</section><section class="panel"><h2>Team accounts</h2>'+(accounts.map(u=>'<article class="row"><div><strong>'+h(u.name)+'</strong> '+badge(u.status)+'<small>'+h(u.role==='learning_director'?'Director':'Team member')+'</small></div><div class="toolbar">'+(u.status!=='approved'?btn('Approve team member','approve-learning-account','data-id="'+h(u.id)+'"','small primary'):'')+(auth.user.role==='admin'&&u.role!=='learning_director'?btn('Make director','make-learning-director','data-id="'+h(u.id)+'"','small'):'')+(u.status==='approved'?btn('Suspend','suspend-learning-account','data-id="'+h(u.id)+'"','small'):'')+'</div></article>').join('')||empty('No learning team accounts yet.'))+'</section>';
+    const pending=overview.learningPending||[],accounts=(overview.learningAccounts||[]).filter(u=>['pending','approved','rejected','suspended'].includes(u.status));
+    const adminView=auth.user.role==='admin';
+    main.innerHTML=intro('Pending approval','Review project changes and team access requests. Approve makes a project live. Reject needs a note.')+(adminView||auth.user.role==='learning_director'?'<section class="panel"><h2>Project and course changes</h2>'+(pending.map(item=>'<article class="row"><div><strong>'+h(item.title)+'</strong> '+badge('pending approval')+'<small>'+h(item.pendingAction||'edit')+' · '+h(item.submittedByName||'Unknown')+' · '+h(item.submittedByRole||'')+' · '+(item.submittedAt?new Date(item.submittedAt).toLocaleString():'')+'</small></div><div class="toolbar">'+btn('Approve','approve-learning','data-id="'+h(item.id)+'"','small primary')+btn('Reject','reject-learning','data-id="'+h(item.id)+'"','small')+'</div></article>').join('')||empty('No project changes are waiting.'))+'</section>':'')+'<section class="panel"><h2>Access requests</h2>'+(accounts.map(u=>'<article class="row"><div><strong>'+h(u.name)+'</strong> '+badge(u.status)+'<small>'+h(u.email||'')+(adminView?' · '+h(u.phone||'details not provided'):'')+' · '+h(u.teamName||'Projects & Platform Team')+' · '+h((u.requestedTeamRole||u.teamRole)==='director'?'Director':'Member')+' · '+h(u.createdAt?new Date(u.createdAt).toLocaleString():'')+'</small>'+(u.reviewNote?'<p>'+h(u.reviewNote)+'</p>':'')+'</div><div class="toolbar">'+(u.status==='pending'&&(adminView||(u.requestedTeamRole||'member')!=='director')?btn('Accept','approve-learning-account','data-id="'+h(u.id)+'"','small primary')+btn('Reject','reject-learning-account','data-id="'+h(u.id)+'"','small'):'')+(adminView&&u.status==='approved'?btn('Suspend','suspend-learning-account','data-id="'+h(u.id)+'"','small'):'')+(adminView&&u.status==='suspended'?btn('Reactivate','reactivate-learning-account','data-id="'+h(u.id)+'"','small primary'):'')+'</div></article>').join('')||empty('No team requests yet.'))+'</section>';
   }
   function renderProjectAdmin(main,submissionsOnly=false){
     const work=overview.coursework||[],staff=learningStaff();
@@ -541,7 +595,24 @@
     const select = event.target.closest('[data-select-element]'); if(select){pageEditor.select(select.dataset.selectElement);return;}
     const button = event.target.closest('[data-action]'); if (!button) return; const action = button.dataset.action; button.disabled = true;
     try {
-      if (action === 'logout') { clearTimeout(adminTimer); adminChecking = true; if (dirty && !confirm('Leave without saving your draft changes?')) return; const result = await api(auth.privateAdmin ? '/api/admin/logout' : '/api/auth/logout', 'POST', {}); dirty = false; location.href = learningStaff() || document.body.dataset.portal === 'team' ? '/team' : (result.logoutUrl || 'login.html'); }
+      if (action === 'logout') { clearTimeout(adminTimer); adminChecking = true; if (dirty && !confirm('Leave without saving your draft changes?')) return; const teamPage = document.body.dataset.portal === 'team'; const result = await api(teamPage ? '/api/team/logout' : auth.privateAdmin ? '/api/admin/logout' : '/api/auth/logout', 'POST', {}); dirty = false; location.href = teamPage ? '/team' : (result.logoutUrl || 'login.html'); }
+      if (action === 'team-request') { teamLogin(true); return; }
+      if (action === 'team-back-login') { teamLogin(false); return; }
+      if (action === 'team-other-email') { await api('/api/team/logout', 'POST', {}); auth.user = null; teamLogin(true); return; }
+      if (action === 'team-rerequest') { teamWorkosForm(); return; }
+      if (action === 'team-pending-note') { toast('Your request is already waiting for a decision.'); return; }
+      if (action === 'team-send-code') {
+        const form = $('#team-request-form');
+        try { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(form.email.value || '').trim())) throw Error('Enter a valid email address.'); const result = await api('/api/team/code', 'POST', { email: form.email.value, website: form.website?.value || '' }); $('#team-code-box').hidden = false; form.querySelector('.feedback').textContent = result.message; }
+        catch (error) { form.querySelector('.feedback').textContent = error.message; }
+        return;
+      }
+      if (action === 'team-verify-code') {
+        const form = $('#team-request-form');
+        try { const result = await api('/api/team/verify', 'POST', { email: form.email.value, code: form.code.value }); form.dataset.ticket = result.ticket; form.querySelector('[type=submit]').disabled = false; form.querySelector('.feedback').textContent = 'Email verified. You can send the request.'; }
+        catch (error) { form.querySelector('.feedback').textContent = error.message; }
+        return;
+      }
       if (action === 'save') await saveDraft();
       if (action === 'save-learning') { await saveLearningDraft(false); renderAdmin(); }
       if (action === 'publish-learning') { await saveLearningDraft(true); renderAdmin(); }
@@ -565,9 +636,11 @@
       if(action==='delete-learning-project'&&confirm(auth.user.role==='learning_team'?'Ask for approval to delete this project?':'Delete this project?')){model.draft.collections.learningProjects=model.draft.collections.learningProjects.filter(c=>c.id!==button.dataset.id);markDirty();if(learningStaff())await saveLearningDraft(auth.user.role==='learning_director');else await applyEdit();renderAdmin();}
       if(action==='approve-learning'){await api('/api/admin/learning-review','POST',{id:button.dataset.id,decision:'approved'});model=await api('/api/admin/content');await refresh();toast('Approved and published.');}
       if(action==='reject-learning'){modal('Reject change',field('remark','',{label:'Remark for the author',required:true,multiline:true}),async form=>{await api('/api/admin/learning-review','POST',{id:button.dataset.id,decision:'rejected',remark:values(form).remark});model=await api('/api/admin/content');await refresh();toast('Returned to the author.');},'Reject');}
-      if(action==='approve-learning-account'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,status:'approved',role:'learning_team'});await refresh();toast('Team member approved.');}
-      if(action==='make-learning-director'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,status:'approved',role:'learning_director'});await refresh();toast('Director appointed.');}
-      if(action==='suspend-learning-account'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,status:'suspended',role:'learning_team'});await refresh();toast('Account suspended.');}
+      if(action==='approve-learning-account'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,action:'approve',status:'approved'});if(document.body.dataset.portal==='team'&&!learningStaff()){basicTeamShell(await api('/api/team/portal'));toast('Request accepted.');return;}await refresh();toast('Request accepted.');}
+      if(action==='reject-learning-account'){const note=prompt('Add a note for this rejection.');if(!note)return;await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,action:'reject',status:'rejected',reviewNote:note});if(document.body.dataset.portal==='team'&&!learningStaff()){basicTeamShell(await api('/api/team/portal'));toast('Request rejected.');return;}await refresh();toast('Request rejected.');}
+      if(action==='make-learning-director'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,action:'approve',status:'approved',role:'learning_director',teamRole:'director'});await refresh();toast('Director appointed.');}
+      if(action==='suspend-learning-account'){const note=prompt('Optional note for this suspension.')||'';await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,action:'suspend',status:'suspended',reviewNote:note});await refresh();toast('Account suspended.');}
+      if(action==='reactivate-learning-account'){await api('/api/admin/learning-accounts','PATCH',{id:button.dataset.id,action:'reactivate'});await refresh();toast('Account reactivated.');}
       if(action==='assign-learning-project')assignLearningProject();
       if(action==='revoke-course-access'&&confirm('Remove this person’s project access?')){await api('/api/admin/coursework','PATCH',{id:button.dataset.id,action:'revoke'});await refresh();toast('Project access revoked.');}
       if(action==='revoke-course-certificate'&&confirm('Revoke this certificate?')){await api('/api/admin/coursework','PATCH',{id:button.dataset.id,action:'revoke-certificate'});await refresh();toast('Certificate revoked.');}
@@ -641,12 +714,13 @@
       if (kind === 'team') {
         auth.site = await api('/api/content'); applyPortalTheme(auth.site.theme); updateBrand(auth.site);
         if (!auth.user) { teamLogin(); return; }
-        if (auth.user.role === 'admin') { location.replace('/admin'); return; }
-        if (!['learning_team', 'learning_director'].includes(auth.user.role)) { $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Projects & Learning team</h1><p>This sign-in is only for the learning team. Society members should use the normal member page.</p><p><a class="btn primary" href="login.html">Member sign in</a></p></div></main>`; return; }
-        if (auth.user.status !== 'approved') { $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Waiting for approval</h1><p>Your Projects & Learning team request is ${h(auth.user.status)}. A director or administrator must approve it before you can open the portal.</p>${btn('Sign out', 'logout')}</div></main>`; return; }
+        if (!teamAccount()) { $('#app').innerHTML = `<main class="auth-form" style="min-height:100vh"><div class="auth-card">${brand}<h1>Team sign in</h1><p>This sign-in is only for community teams. Society members should use the normal member page.</p><p><a class="btn primary" href="login.html">Member sign in</a></p></div></main>`; return; }
+        if (workosTeam() && (auth.user.status === 'incomplete' || auth.user.teamRequestOpen)) { teamWorkosForm(); return; }
+        if (auth.user.status !== 'approved') { teamStatusScreen(); return; }
+        if (!learningStaff()) { basicTeamShell(await api('/api/team/portal')); return; }
         [model, overview] = await Promise.all([api('/api/admin/content'), api('/api/admin/overview')]); applyPortalTheme(model.draft.theme); updateBrand(model.draft); learningShell(); return;
       }
-      if (kind === 'admin' && auth.user && ['learning_team', 'learning_director'].includes(auth.user.role)) { location.replace('/team'); return; }
+      if (kind === 'admin' && auth.user && teamAccount()) { location.replace('/team'); return; }
       if (kind === 'admin' && (!auth.user || auth.user.role !== 'admin' || (auth.privateAdminConfigured && !auth.privateAdmin))) { adminLogin(); return; }
       if(portalPreview&&kind==='member'&&auth.user?.role==='admin'){
         const previewModel=await api('/api/admin/content'),role=location.pathname.includes('ambassador-dashboard')?'ambassador':location.pathname.includes('student-dashboard')?'student':'member';
@@ -654,7 +728,7 @@
       }
       if (!auth.user) { location.replace('login.html'); return; }
       if(kind==='member'&&auth.user.role==='admin'&&!portalPreview){location.replace('/admin');return;}
-      if(kind==='member'&&['learning_team','learning_director'].includes(auth.user.role)){location.replace('/team');return;}
+      if(kind==='member'&&teamAccount()){location.replace('/team');return;}
       if (kind === 'admin') { if (auth.user.role !== 'admin') { location.replace('member-dashboard.html'); return; } [model, overview] = await Promise.all([api('/api/admin/content'), api('/api/admin/overview')]); applyPortalTheme(model.draft.theme); updateBrand(model.draft); adminShell();
         adminRevision=model.stateRevision ?? auth.stateRevision;let adminPending=false;
         const syncAdmin=async()=>{

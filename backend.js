@@ -10,6 +10,7 @@ const { normalizeContent, adminLink } = require('./lib/workspace-config');
 const { eligible: taskEligible, taskInput } = require('./lib/tasks');
 const learningProjects = require('./lib/learning-projects');
 const permissions = require('./lib/permissions');
+const teamAccess = require('./lib/team-access');
 const webinarEmail = require('./lib/webinar-email');
 const { containsLink } = require('./lib/link-check');
 const { normalizeApplications, validateApplications, applicationAnswers } = require('./lib/application-config');
@@ -111,7 +112,10 @@ let storageSynced = false, storageCheckedAt = 0, storageTx = '', lastCommitTx = 
 function prepareLoadedState() {
   db.contributions ||= [];
   db.verificationCodes ||= [];
+  db.teamEmailCodes ||= [];
+  db.teamVerifyTickets ||= [];
   db.webinarRegistrations ||= [];
+  for (const user of db.users) teamAccess.normalizeTeamUser(user);
   normalizeContent(db.content);
   normalizeContent(db.draft);
   learningProjects.restoreWipedTeamPending(db.draft.collections.learningProjects, db.content.collections.learningProjects);
@@ -228,23 +232,47 @@ async function hash(password) {
 }
 async function verify(password, stored) { const [salt, key] = stored.split(':'); return crypto.timingSafeEqual(Buffer.from(key, 'hex'), await scrypt(String(password).slice(0, 128), salt, 64)); }
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+function cookieValue(req, name) { return new RegExp('(?:^|;\\s*)' + name + '=([a-f0-9]+)').exec(req.headers.cookie || '')?.[1]; }
+function sessionUser(req, cookieName, scope) {
+  const cookie = cookieValue(req, cookieName);
+  const session = cookie && db.sessions.find(s => s.token === digest(cookie) && s.expires > Date.now() && (!scope || s.scope === scope || !s.scope && scope === 'member'));
+  const user = session && db.users.find(u => u.id === session.userId);
+  return user || null;
+}
+function adminIdentity(req) {
+  const administrator = privateAdmin.identity(db, req); if (administrator) return administrator;
+  if (auth.enabled || process.env.VERCEL) return null;
+  const user = sessionUser(req, 'dss_session', 'member');
+  return user?.role === 'admin' ? user : null;
+}
+function localTeamAuthBlocked() { return !!(auth.enabled || process.env.VERCEL || process.env.NODE_ENV === 'production'); }
+function teamPreviewEnabled() { return process.env.DSS_TEAM_WORKOS_PREVIEW === '1' && !auth.enabled && !process.env.VERCEL && process.env.NODE_ENV !== 'production'; }
+function teamWorkosFlow() { return auth.enabled || teamPreviewEnabled(); }
+function teamPreviewEmail() { const value = String(process.env.DSS_TEAM_PREVIEW_EMAIL || '').trim().toLowerCase(); return teamPreviewEnabled() && value.endsWith('@example.test') ? value : ''; }
+function teamIdentity(req) {
+  const local = sessionUser(req, 'dss_team', 'team');
+  if (local && teamAccess.isTeamAccount(local)) return local;
+  if (auth.enabled && req.authUser && teamAccess.isTeamAccount(req.authUser) && !req.authUser.teamSessionRevokedAt) return req.authUser;
+  return null;
+}
+function portalHint(req) {
+  const hint = String(req.headers['x-dss-portal'] || '');
+  return hint === 'team' || hint === 'admin' ? hint : '';
+}
 function currentUser(req) {
+  const portal = portalHint(req);
+  if (portal === 'team') return teamIdentity(req);
+  if (portal === 'admin') return adminIdentity(req);
   const administrator = privateAdmin.identity(db, req); if (administrator) return administrator;
   if (auth.enabled) return req.authUser || null;
-  const cookie = /(?:^|;\s*)dss_session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
-  const session = cookie && db.sessions.find(s => s.token === digest(cookie) && s.expires > Date.now());
-  if (session) {
-    const user = db.users.find(u => u.id === session.userId);
-    if (user) return user;
-  }
-  return null;
+  return sessionUser(req, 'dss_session', 'member') || teamIdentity(req);
 }
 function authorize(req, permission) {
   const user = currentUser(req); if (!user) fail(401, 'Please sign in.');
   if (!permission) return user;
-  if (permission === 'approved') { if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team portal.'); if (user.status !== 'approved') fail(403, 'Your application must be approved first.'); return user; }
+  if (permission === 'approved') { if (permissions.isTeamRole(user.role) || teamAccess.isTeamAccount(user)) fail(403, 'Use the team portal at /team.'); if (user.status !== 'approved') fail(403, 'Your application must be approved first.'); return user; }
   const needed = permission === 'admin' ? 'admin.only' : permission;
-  if (permissions.isLearningRole(user.role) && user.status !== 'approved') fail(403, 'Your Projects & Learning team account is waiting for approval.');
+  if ((permissions.isTeamRole(user.role) || teamAccess.isTeamAccount(user)) && user.status !== 'approved') fail(403, 'Your team account is waiting for approval.');
   if (!permissions.can(user, needed)) fail(403, needed === 'admin.only' || user.role === 'admin' ? 'Administrator access required.' : 'You do not have permission to do that.');
   if (user.role === 'admin' && (auth.enabled || process.env.VERCEL) && !privateAdmin.identity(db, req)) fail(403, 'Use the private administrator sign-in.');
   return user;
@@ -269,18 +297,25 @@ function learningDraftView() {
 }
 function filterLearningOverview(user) {
   const coursework = (db.coursework || []).map(item => { const { email, ...safe } = item; return safe; });
-  const learningAccounts = db.users.filter(u => permissions.isLearningRole(u.role) || u.requestedRole === 'learning_team').map(u => ({ id: u.id, name: u.name, role: u.role, requestedRole: u.requestedRole || u.role, status: u.status, createdAt: u.createdAt, reviewNote: u.reviewNote || '' }));
+  const learningAccounts = db.users.filter(u => teamAccess.submittedTeamRequest(u) && (u.team || 'projects-platform') === (user.team || 'projects-platform')).map(u => teamAccess.publicTeamAccount(u));
   return { users: [], inquiries: [], activities: [], contributions: [], registrations: [], webinarRegistrations: [], audit: [], uploads: [], tasks: [], coursework, learningAccounts: user.role === 'learning_director' || user.role === 'admin' ? learningAccounts : [], learningPending: learningProjects.pendingLearningProjects(db.draft.collections.learningProjects), learningRole: user.role };
 }
-function sessionCookie(res, value, clear = false) { res.setHeader('Set-Cookie', `dss_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clear ? 0 : 604800}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
-function newSession(user, res) { const value = crypto.randomBytes(32).toString('hex'); db.sessions = db.sessions.filter(s => s.expires > Date.now()); db.sessions.push({ token: digest(value), userId: user.id, expires: Date.now() + 604800000 }); sessionCookie(res, value); }
+function appendCookie(res, cookie) {
+  const old = res.getHeader('Set-Cookie') || [];
+  res.setHeader('Set-Cookie', [...(Array.isArray(old) ? old : [old]), cookie]);
+}
+function sessionCookie(res, value, clear = false) { appendCookie(res, `dss_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clear ? 0 : 604800}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
+function teamCookie(res, value, clear = false) { appendCookie(res, `dss_team=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${clear ? 0 : 604800}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`); }
+function newSession(user, res) { const value = crypto.randomBytes(32).toString('hex'); db.sessions = db.sessions.filter(s => s.expires > Date.now()); db.sessions.push({ token: digest(value), scope: 'member', userId: user.id, expires: Date.now() + 604800000 }); sessionCookie(res, value); }
+function newTeamSession(user, res) { const value = crypto.randomBytes(32).toString('hex'); db.sessions = db.sessions.filter(s => s.expires > Date.now()); db.sessions.push({ token: digest(value), scope: 'team', userId: user.id, expires: Date.now() + 604800000 }); teamCookie(res, value); }
+function clearUserSessions(userId) { db.sessions = db.sessions.filter(s => s.userId !== userId); }
 function audit(user, action) { db.audit.unshift({ id: crypto.randomUUID(), actor: user.name || user.email, actorName: user.name || '', actorRole: user.role || '', action, date: new Date().toISOString() }); db.audit = db.audit.slice(0, 500); }
 const limits = new Map();
 function rateLimit(req, scope, maximum = 12) {
   const key = scope + (process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress), now = Date.now();
   if (limits.size > 5000) for (const [k, v] of limits) if (v.until < now) limits.delete(k);
   let entry = limits.get(key); if (!entry || entry.until < now) { entry = { count: 0, until: now + 900000 }; limits.set(key, entry); }
-  if (++entry.count > maximum) fail(429, 'Too many attempts. Please try again in 15 minutes.');
+  if (++entry.count > maximum) fail(429, 'Too many attempts. Please try again in ' + Math.max(1, Math.ceil((entry.until - now) / 60000)) + ' minutes.');
 }
 async function body(req) {
   const maximum = req.url.split('?')[0] === '/api/upload-file' ? 15 * 1024 * 1024 : 256 * 1024;
@@ -324,7 +359,7 @@ async function api(req, res, url) {
     const permitted = await mutate(() => { const now = Date.now(); db.memberLimits = (db.memberLimits || []).filter(x => x.until > now); let entry = db.memberLimits.find(x => x.userId === user.id); if (!entry) { entry = { userId: user.id, count: 0, until: now + 900000 }; db.memberLimits.push(entry); } if (entry.count >= 60) return false; entry.count++; return true; });
     if (!permitted) return json(res, { error: 'Too many updates. Please try again in 15 minutes.' }, 429);
   }
-  if (route === '/api/auth/me' && method === 'GET') { const user = currentUser(req); return json(res, { user: user ? publicUser(user) : null, stateRevision: user ? (db.stateRevision || 0) : undefined, privateAdmin: !!privateAdmin.identity(db, req), privateAdminConfigured: privateAdmin.enabled, setupRequired: !auth.enabled && !process.env.VERCEL && !db.users.some(u => u.role === 'admin'), authProvider: auth.enabled ? 'workos' : process.env.VERCEL ? 'unconfigured' : 'local' }); }
+  if (route === '/api/auth/me' && method === 'GET') { const user = currentUser(req); if (user) teamAccess.normalizeTeamUser(user); return json(res, { user: user ? publicUser(user) : null, stateRevision: user ? (db.stateRevision || 0) : undefined, privateAdmin: !!privateAdmin.identity(db, req), privateAdminConfigured: privateAdmin.enabled, setupRequired: !auth.enabled && !process.env.VERCEL && !db.users.some(u => u.role === 'admin'), authProvider: auth.enabled ? 'workos' : process.env.VERCEL ? 'unconfigured' : 'local', teamWorkosPreview: teamPreviewEnabled(), teamPreviewEmail: teamPreviewEmail() }); }
   if (route === '/api/verify-certificate' && method === 'GET') {
     const q = url.searchParams.get('q');
     if (!String(q || '').trim()) return json(res, { error: 'Enter a Verification ID or Gmail address.' }, 400);
@@ -340,25 +375,79 @@ async function api(req, res, url) {
   if (route === '/api/admin/logout' && method === 'POST') {
     await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' });
   }
-  if ((auth.enabled || process.env.VERCEL) && (route.startsWith('/api/auth/') || route.startsWith('/api/team/')) && !['/api/auth/me', '/api/auth/logout'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if (localTeamAuthBlocked() && ['/api/team/code', '/api/team/verify', '/api/team/register', '/api/team/login'].includes(route)) fail(403, 'Local team sign-in is not available.');
+  if ((auth.enabled || process.env.VERCEL) && (route.startsWith('/api/auth/') || route.startsWith('/api/team/')) && !['/api/auth/me', '/api/auth/logout', '/api/team/logout', '/api/team/portal', '/api/team/request'].includes(route)) fail(400, 'Use the secure sign-in page to manage your account.');
+  if (route === '/api/team/request' && method === 'POST') {
+    if (!teamWorkosFlow()) fail(400, 'Use the local team request form.');
+    rateLimit(req, 'team-workos-request', 30); const input = await body(req);
+    if (clean(input.website)) return json(res, { success: true, status: 'pending', message: 'Thank you. Your request has been sent. You will be able to sign in once it is approved.' }, 201);
+    const actor = teamIdentity(req); if (!actor) fail(401, 'Please sign in.');
+    await mutate(() => {
+      const user = db.users.find(u => u.id === actor.id); if (!user) fail(401, 'Please sign in.');
+      teamAccess.applyWorkosRequest(user, input, fail);
+      audit(user, 'Requested ' + teamAccess.teamName(user.team) + ' access as ' + user.requestedTeamRole);
+    });
+    return json(res, { success: true, status: 'pending', message: 'Thank you. Your request has been sent. You will be able to sign in once it is approved.' }, 201);
+  }
+  if (route === '/api/team/code' && method === 'POST') {
+    rateLimit(req, 'team-code', 30); const input = await body(req);
+    if (clean(input.website)) return json(res, { success: true, message: 'If this email can receive a code, we sent one.' });
+    const address = email(input.email);
+    const sent = await mutate(async () => {
+      const gate = teamAccess.canSendCode(db, address);
+      if (!gate.ok) fail(429, gate.error + ' Try again after ' + new Date(gate.retryAt).toLocaleTimeString('en-PK', { timeZone: 'Asia/Karachi' }) + ' PKT.');
+      const code = teamAccess.newCode();
+      teamAccess.storeCode(db, address, code);
+      if (!db.users.some(u => u.email === address)) await teamAccess.deliverCode(address, code, { dataDir: DATA });
+      return true;
+    });
+    return json(res, { success: !!sent, message: 'If this email can receive a code, we sent one.' });
+  }
+  if (route === '/api/team/verify' && method === 'POST') {
+    rateLimit(req, 'team-verify', 40); const input = await body(req), address = email(input.email);
+    const result = await mutate(() => teamAccess.checkCode(db, address, input.code));
+    if (!result.ok) fail(400, result.error);
+    return json(res, { success: true, ticket: result.ticket });
+  }
   if (route === '/api/team/register' && method === 'POST') {
-    rateLimit(req, 'team-register', 20); const input = await body(req), address = email(input.email), name = clean(input.name, 100);
-    if (!name) fail(400, 'Enter your full name.');
-    if (input.role && input.role !== 'learning_team' || input.requestedRole && input.requestedRole !== 'learning_team') fail(403, 'Team signup cannot choose a director or administrator role.');
+    rateLimit(req, 'team-register', 20); const input = await body(req);
+    if (clean(input.website)) return json(res, { success: true, status: 'pending', message: 'Thank you. Your request has been sent. You will be able to sign in once it is approved.' }, 201);
+    if (input.role === 'admin' || input.requestedRole === 'admin' || input.teamRole === 'admin') fail(403, 'Team signup cannot choose an administrator role.');
+    const address = email(input.email), name = teamAccess.readName(input.name, fail), phone = teamAccess.readPhone(input.phone, fail);
+    const team = teamAccess.readTeam(input.team, fail), teamRole = teamAccess.readTeamRole(input.teamRole || input.roleRequested, fail);
+    teamAccess.readPassword(input.password, input.confirmPassword ?? input.retypePassword, fail);
     const password = await hash(input.password);
     await mutate(() => {
+      if (!teamAccess.consumeTicket(db, address, input.ticket)) fail(400, 'Verify your email before sending the request.');
       const existing = db.users.find(u => u.email === address);
-      if (existing) fail(409, existing.role === 'learning_team' || existing.role === 'learning_director' || existing.requestedRole === 'learning_team' ? 'This email already has a learning team account. Please sign in.' : 'This email already has a society account. Use the normal member sign-in.');
-      const user = { id: crypto.randomUUID(), email: address, name, password, role: 'learning_team', requestedRole: 'learning_team', status: 'pending', profile: {}, reviewNote: '', createdAt: new Date().toISOString() };
-      db.users.push(user); newSession(user, res); audit(user, 'Requested Projects & Learning team access');
-    }); return json(res, { success: true, status: 'pending' }, 201);
+      if (existing) fail(409, 'A request for this email is already on file. Please sign in or wait for a decision.');
+      const projects = team === 'projects-platform';
+      const user = { id: crypto.randomUUID(), email: address, name, phone, password, team, teamRole: 'member', requestedTeamRole: teamRole, role: projects ? 'learning_team' : 'team_member', requestedRole: projects ? 'learning_team' : 'team_member', status: 'pending', profile: { phone }, reviewNote: '', createdAt: new Date().toISOString() };
+      db.users.push(user); audit(user, 'Requested ' + teamAccess.teamName(team) + ' access as ' + teamRole);
+    });
+    return json(res, { success: true, status: 'pending', message: 'Thank you. Your request has been sent. You will be able to sign in once it is approved.' }, 201);
   }
   if (route === '/api/team/login' && method === 'POST') {
     rateLimit(req, 'team-login', 30); const input = await body(req), identifier = clean(input.email || input.username).toLowerCase(), user = db.users.find(u => u.email === identifier || u.username === identifier);
     if (!user || !user.password || !await verify(input.password, user.password)) fail(401, 'Your sign-in details are incorrect.');
-    if (!permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(403, 'This account cannot use the Projects & Learning team sign-in.');
-    if (user.status === 'rejected' || user.status === 'suspended') fail(403, 'This learning team account is not active.');
-    await mutate(() => newSession(user, res)); return json(res, { user: publicUser(user) });
+    teamAccess.normalizeTeamUser(user);
+    if (!teamAccess.isTeamAccount(user)) fail(403, 'This account cannot use the team sign-in.');
+    await mutate(() => newTeamSession(user, res)); return json(res, { user: publicUser(user) });
+  }
+  if (route === '/api/team/logout' && method === 'POST') {
+    const cookie = cookieValue(req, 'dss_team');
+    await mutate(() => { db.sessions = db.sessions.filter(s => !(s.scope === 'team' && s.token === digest(cookie || ''))); });
+    teamCookie(res, '', true);
+    if (auth.enabled && portalHint(req) === 'team') { const logoutUrl = await mutate(() => auth.logout(req, res, db)); return json(res, { success: true, logoutUrl }); }
+    return json(res, { success: true, logoutUrl: '/team' });
+  }
+  if (route === '/api/team/portal' && method === 'GET') {
+    const user = teamIdentity(req); if (!user) fail(401, 'Please sign in.');
+    teamAccess.normalizeTeamUser(user);
+    if (user.status !== 'approved') return json(res, { user: publicUser(user), requests: [] });
+    const director = teamAccess.isTeamDirector(user);
+    const requests = director ? db.users.filter(u => teamAccess.submittedTeamRequest(u) && (u.team || '') === user.team && u.id !== user.id).map(u => teamAccess.publicTeamAccount(u)) : [];
+    return json(res, { user: publicUser(user), teamName: teamAccess.teamName(user.team), requests });
   }
   if (route === '/api/auth/setup' && method === 'POST') {
     rateLimit(req, 'setup'); const input = await body(req), password = await hash(input.password);
@@ -382,13 +471,22 @@ async function api(req, res, url) {
   if (route === '/api/auth/login' && method === 'POST') {
     rateLimit(req, 'login', 30); const input = await body(req), identifier = clean(input.email || input.username).toLowerCase(), user = db.users.find(u => u.email === identifier || u.username === identifier);
     if (!user || !await verify(input.password, user.password)) fail(401, 'Your sign-in details are incorrect.');
-    if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team sign-in at /team.');
+    if (permissions.isTeamRole(user.role) || teamAccess.isTeamAccount(user)) fail(403, 'Use the team sign-in at /team.');
     await mutate(() => newSession(user, res)); return json(res, { user: publicUser(user) });
   }
   if (route === '/api/auth/logout' && method === 'POST') {
-    if (privateAdmin.identity(db, req)) { await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' }); }
+    if (portalHint(req) === 'team') {
+      const cookie = cookieValue(req, 'dss_team');
+      await mutate(() => { db.sessions = db.sessions.filter(s => !(s.scope === 'team' && s.token === digest(cookie || ''))); });
+      teamCookie(res, '', true);
+      if (auth.enabled) { const logoutUrl = await mutate(() => auth.logout(req, res, db)); return json(res, { success: true, logoutUrl }); }
+      return json(res, { success: true, logoutUrl: '/team' });
+    }
+    if (portalHint(req) === 'admin' || privateAdmin.identity(db, req) && portalHint(req) !== 'team') {
+      if (privateAdmin.identity(db, req)) { await mutate(() => privateAdmin.signOut(db, req, res)); return json(res, { success: true, logoutUrl: '/admin' }); }
+    }
     if (auth.enabled) { const logoutUrl = await mutate(() => auth.logout(req, res, db)); return json(res, { success: true, logoutUrl }); }
-    const cookie = /(?:^|;\s*)dss_session=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
+    const cookie = cookieValue(req, 'dss_session');
     await mutate(() => { db.sessions = db.sessions.filter(s => s.token !== digest(cookie || '')); }); sessionCookie(res, '', true); return json(res, { success: true });
   }
   if (route === '/api/auth/password' && method === 'POST') {
@@ -472,7 +570,7 @@ async function api(req, res, url) {
     const user = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => { requireRevision(input.revision); const version = db.history.find(h => h.id === input.id); if (!version) fail(404, 'Version not found.'); db.draft = clone(version.content); upgradeDesign(db.draft); upgradeVisual(db.draft); normalizeContent(db.draft); db.revision++; audit(user, 'Restored earlier version to draft'); }); return json(res, { success: true });
   }
-  if (route === '/api/admin/overview' && method === 'GET') { const user = requireAdminRoute(req, method, route); if (learningStaff(user)) return json(res, filterLearningOverview(user)); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, webinarRegistrations: db.webinarRegistrations || [], audit: db.audit, uploads: db.uploads, tasks: db.tasks || [], coursework: db.coursework || [], learningAccounts: db.users.filter(u => permissions.isLearningRole(u.role) || u.requestedRole === 'learning_team').map(u => ({ id: u.id, name: u.name, email: u.email, role: u.role, requestedRole: u.requestedRole || u.role, status: u.status, createdAt: u.createdAt, reviewNote: u.reviewNote || '' })), learningPending: learningProjects.pendingLearningProjects(db.draft.collections.learningProjects) }); }
+  if (route === '/api/admin/overview' && method === 'GET') { const user = requireAdminRoute(req, method, route); if (learningStaff(user)) return json(res, filterLearningOverview(user)); return json(res, { users: db.users.map(publicUser), inquiries: db.inquiries, activities: db.activities, contributions: db.contributions, registrations: db.registrations, webinarRegistrations: db.webinarRegistrations || [], audit: db.audit, uploads: db.uploads, tasks: db.tasks || [], coursework: db.coursework || [], learningAccounts: db.users.filter(u => teamAccess.submittedTeamRequest(u)).map(u => teamAccess.publicTeamAccount(u, { phone: true })), learningPending: learningProjects.pendingLearningProjects(db.draft.collections.learningProjects) }); }
   if (route === '/api/admin/learning-review' && method === 'POST') {
     const user = requireAdminRoute(req, method, route), input = await body(req);
     if (!['approved', 'rejected'].includes(input.decision)) fail(400, 'Choose approve or reject.');
@@ -500,14 +598,11 @@ async function api(req, res, url) {
   if (route === '/api/admin/learning-accounts' && method === 'PATCH') {
     const actor = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
-      const user = db.users.find(u => u.id === input.id); if (!user || !permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(404, 'Learning team account not found.');
-      if (user.id === actor.id) fail(403, 'You cannot approve or change your own learning team account.');
-      if (input.role === 'admin' || input.requestedRole === 'admin' || input.role === 'learning_director' && actor.role !== 'admin') fail(403, 'Only an administrator can appoint a Projects & Learning director.');
-      if (!['pending', 'approved', 'rejected', 'suspended'].includes(input.status)) fail(400, 'Invalid role or status.');
-      const nextRole = actor.role === 'admin' && input.role === 'learning_director' ? 'learning_director' : 'learning_team';
-      if (actor.role === 'learning_director' && (user.role === 'learning_director' || nextRole === 'learning_director')) fail(403, 'Only an administrator can approve or create a director.');
-      Object.assign(user, { status: input.status, role: nextRole, requestedRole: 'learning_team', reviewNote: clean(input.reviewNote), reviewedAt: new Date().toISOString() });
-      audit(actor, `Updated learning team account ${user.name}: ${user.role}, ${user.status}`);
+      const user = db.users.find(u => u.id === input.id); if (!user || !teamAccess.isTeamAccount(user)) fail(404, 'Team account not found.');
+      teamAccess.normalizeTeamUser(user); teamAccess.normalizeTeamUser(actor);
+      const decision = teamAccess.applyTeamDecision(user, actor, input, fail);
+      if (user.status === 'suspended' || user.status === 'rejected') { clearUserSessions(user.id); user.teamSessionRevokedAt = new Date().toISOString(); }
+      audit(actor, `${actor.name || actor.email} (${actor.role}) ${decision} team request for ${user.name}: ${user.team || ''} ${user.teamRole || ''}, ${user.status}`);
     }); broadcast(); return json(res, { success: true });
   }
   if (route === '/api/admin/reset-password' && method === 'POST') {
@@ -631,7 +726,7 @@ async function api(req, res, url) {
     const user = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => { const inquiry = db.inquiries.find(i => i.id === input.id); if (!inquiry) fail(404, 'Inquiry not found.'); inquiry.status = input.status === 'resolved' ? 'resolved' : 'new'; audit(user, 'Updated inquiry status'); }); return json(res, { success: true });
   }
-  if (route === '/api/member' && method === 'GET') { const user = authorize(req); if (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team') fail(403, 'Use the Projects & Learning team portal.'); return json(res, { user: publicUser(user), stateRevision: db.stateRevision || 0, registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions: db.contributions.filter(c => c.userId === user.id), tasks: taskEligible(user) ? (db.tasks || []).filter(t => t.assigneeId === user.id) : [], coursework: (db.coursework || []).filter(a => a.userId === user.id).map(learningProjects.publicAssignment), learning: (db.learning || []).filter(p => p.userId === user.id), applicationDrafts: (db.applicationDrafts || []).filter(p => p.userId === user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
+  if (route === '/api/member' && method === 'GET') { const user = authorize(req); if (permissions.isTeamRole(user.role) || teamAccess.isTeamAccount(user)) fail(403, 'Use the team portal at /team.'); return json(res, { user: publicUser(user), stateRevision: db.stateRevision || 0, registrations: db.registrations.filter(r => r.userId === user.id), bookmarks: db.bookmarks.filter(r => r.userId === user.id), activities: db.activities.filter(a => a.userId === user.id), contributions: db.contributions.filter(c => c.userId === user.id), tasks: taskEligible(user) ? (db.tasks || []).filter(t => t.assigneeId === user.id) : [], coursework: (db.coursework || []).filter(a => a.userId === user.id).map(learningProjects.publicAssignment), learning: (db.learning || []).filter(p => p.userId === user.id), applicationDrafts: (db.applicationDrafts || []).filter(p => p.userId === user.id), content: user.status === 'approved' ? visibleContent(user) : null }); }
   if (route === '/api/admin/tasks' && ['POST', 'PUT', 'DELETE'].includes(method)) {
     const admin = requireAdminRoute(req, method, route), input = await body(req);
     await mutate(() => {
@@ -871,10 +966,11 @@ const server = http.createServer(async (req, res) => {
             user = db.users.find(u => u.workosId === identity.id) || db.users.find(u => u.email === address && !u.workosId);
             if (user?.role === 'admin' && !isAdmin) fail(403, 'This account is not an authorized administrator.');
             if (returnTo === '/team') {
-              if (user && !permissions.isLearningRole(user.role) && user.requestedRole !== 'learning_team') fail(403, 'This account cannot use the Projects & Learning team sign-in.');
-              if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'learning_team', requestedRole: 'learning_team', status: 'pending', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); audit(user, 'Requested Projects & Learning team access'); }
+              if (user && !teamAccess.isTeamAccount(user)) fail(403, 'This account cannot use the team sign-in.');
+              if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'team_member', status: 'incomplete', teamRequestOpen: true, profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
+              else delete user.teamSessionRevokedAt;
             } else {
-              if (user && (permissions.isLearningRole(user.role) || user.requestedRole === 'learning_team')) fail(403, 'Use the Projects & Learning team sign-in at /team.');
+              if (user && teamAccess.isTeamAccount(user)) fail(403, 'Use the team sign-in at /team.');
               if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean([identity.firstName, identity.lastName].filter(Boolean).join(' '), 100) || address.split('@')[0], role: 'student', status: 'approved', profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
             }
             user.workosId = identity.id;
@@ -883,10 +979,25 @@ const server = http.createServer(async (req, res) => {
           return user;
         })) return;
       }
-      if (auth.enabled && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) && !['/api/auth/logout', '/api/admin/login', '/api/admin/logout'].includes(url.pathname) && !privateAdmin.identity(db, req)) {
+      if (auth.enabled && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) && !['/api/auth/logout', '/api/admin/login', '/api/admin/logout', '/api/team/logout'].includes(url.pathname) && (portalHint(req) === 'team' || !privateAdmin.identity(db, req))) {
         const identity = await auth.identity(req, res, db);
         req.authUser = identity ? db.users.find(u => u.workosId === identity.id) : null;
         if (req.authUser?.role === 'admin' && !auth.admins.has(identity.email.toLowerCase())) req.authUser = null;
+        if (req.authUser?.teamSessionRevokedAt) { appendCookie(res, 'dss_workos=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' + (process.env.NODE_ENV === 'production' || process.env.VERCEL ? '; Secure' : '')); req.authUser = null; }
+      }
+      if (url.pathname === '/team/preview-signin' && ['GET', 'HEAD'].includes(req.method)) {
+        if (!teamPreviewEnabled()) fail(404, 'Not found.');
+        if (!url.searchParams.get('email')) fail(400, 'Add an email ending in @example.test to the preview sign-in URL.');
+        const address = email(url.searchParams.get('email'));
+        if (!address.endsWith('@example.test')) fail(403, 'Preview sign-in only accepts addresses ending in @example.test.');
+        await mutate(() => {
+          let user = db.users.find(u => u.email === address);
+          if (user && !teamAccess.isTeamAccount(user)) fail(403, 'This account cannot use the team sign-in.');
+          if (!user) { user = { id: crypto.randomUUID(), email: address, name: clean(url.searchParams.get('name'), 100) || 'Preview Team User', role: 'team_member', status: 'incomplete', teamRequestOpen: true, profile: {}, createdAt: new Date().toISOString() }; db.users.push(user); }
+          delete user.teamSessionRevokedAt;
+          newTeamSession(user, res);
+        });
+        res.writeHead(302, { Location: '/team', 'Cache-Control': 'no-store' }); return res.end();
       }
       if (url.pathname.startsWith('/api/')) await api(req, res, url);
       else if (['GET', 'HEAD'].includes(req.method)) await serve(req, res, url);
